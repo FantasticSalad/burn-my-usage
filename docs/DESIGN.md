@@ -56,4 +56,5 @@ never adopted or changed without explicit approval.
 Nobody independent of development has installed the plugin, run a real task with it or reviewed
 the guard. A clean history, a privacy review, model evals with a baseline, a clean installation
 and an independent user's run are separate evidence, and a passing unit suite establishes none
-of them. Cross-repository agent fan-out and scheduling are future work.
+of them. Cross-repository agent fan-out and scheduling are future work. Scheduling recurring
+checks between runs is proposed in `SCHEDULED-CHECKS.md`.

@@ -246,9 +246,10 @@ phrase. If they type it after a run stopped at its line, start `/burn-my-usage` 
 1. `repo-check.sh` again. Original checkouts stay exactly as found. Every item has its
    branch, verified backup and handoff, with no uncommitted work or abandoned owned worktree.
    Report all unfinished handoffs and other sessions' branches; do not clean them up.
-2. **Merge order:** for a repo with more than one new branch, check they merge cleanly
-   together (`git merge-tree --write-tree <default> <a> <b>`) and record the order on the
-   cards. Stacked branches go after their base.
+2. **Merge order:** for a repo with more than one new branch, check each pair merges
+   cleanly together (`git merge-tree --write-tree <a> <b>`: exit 0 is clean, 1 is a
+   conflict, and `--name-only` lists the files) and record the order on the cards. Stacked
+   branches go after their base.
 3. **Inbox:** bring `INBOX.md` up to date ([inbox.md](inbox.md), "Publish"): every new
    question, every new or changed branch, and every job only the user can do.
 4. **Lessons:** append to the burn home's `lessons.md` anything this run learned the hard way

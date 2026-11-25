@@ -28,9 +28,15 @@ test('private term input is explicit and location-only',()=>fixture((dir,git)=>{
 }));
 
 function scanHistory(dir,...args){return spawnSync(process.execPath,[scanner,'--history',...args],{cwd:dir,encoding:'utf8'});}
+// The personal marker list lives in the private folder (2026-11-25); fixtures use a made-up one.
+const MARKER='fixture-marker';
+function withMarkers(dir){
+  mkdirSync(join(dir,'docs','internal'),{recursive:true});
+  writeFileSync(join(dir,'docs','internal','public-markers.txt'),'# made-up\n'+MARKER+'\n');
+}
 test('history scans old subjects even when the latest subject is clear',()=>fixture((dir,git)=>{
-  writeFileSync(join(dir,'source.txt'),'ordinary source\n');git('add','source.txt');
-  const marker=['Machine','B'].join(' ');
+  writeFileSync(join(dir,'source.txt'),'ordinary source\n');git('add','source.txt');withMarkers(dir);
+  const marker=MARKER;
   git('commit','-q','-m','Landing on '+marker);git('commit','-q','--allow-empty','-m','Generic follow-up');
   const r=scanHistory(dir);assert.equal(r.status,1,r.stderr);assert.match(r.stdout,/COMMIT_MESSAGE:1: personal marker/);assert.match(r.stdout,/"messages":2/);assert.ok(!r.stdout.includes(marker));
 }));
@@ -41,15 +47,15 @@ test('commit body tokens are blocked without printing their values',()=>fixture(
   const r=scanHistory(dir);assert.equal(r.status,1,r.stderr);assert.match(r.stdout,/COMMIT_MESSAGE:3: possible secret/);assert.ok(!r.stdout.includes(fake));
 }));
 test('private terms in messages are checked while author credits remain allowed',()=>fixture((dir,git)=>{
-  writeFileSync(join(dir,'source.txt'),'ordinary source\n');git('add','source.txt');
-  const author=['auto','pilot'].join('');
+  writeFileSync(join(dir,'source.txt'),'ordinary source\n');git('add','source.txt');withMarkers(dir);
+  const author=MARKER;
   git('-c','user.name='+author,'commit','-q','-m','fixture-sensitive-label');
   writeFileSync(join(dir,'filter.txt'),'fixture-sensitive-label\n');
   const r=scanHistory(dir,'--redaction-list',join(dir,'filter.txt'));assert.equal(r.status,1,r.stderr);assert.match(r.stdout,/COMMIT_MESSAGE:1: private redaction term/);assert.ok(!r.stdout.includes('fixture-sensitive-label'));
 }));
 test('generic snapshot message and public author credit pass',()=>fixture((dir,git)=>{
-  writeFileSync(join(dir,'source.txt'),'ordinary source\n');git('add','source.txt');
-  const author=['auto','pilot'].join('');
+  writeFileSync(join(dir,'source.txt'),'ordinary source\n');git('add','source.txt');withMarkers(dir);
+  const author=MARKER;
   git('-c','user.name='+author,'commit','-q','-m','Prepare release snapshot');
   const r=scanHistory(dir);assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/"messages":1/);assert.match(r.stdout,/"findings":0/);
 }));
@@ -71,7 +77,8 @@ test('unexpected binary content fails packaging',()=>fixture((dir,git)=>{
 }));
 
 test('portable manifest preserves author credit while scanning other fields',()=>fixture((dir,git)=>{
-  const author=['auto','pilot'].join('');
+  withMarkers(dir);
+  const author=MARKER;
   writeFileSync(join(dir,'plugin.json'),JSON.stringify({name:'fixture-plugin',author:{name:author}}));
   git('add','plugin.json');
   assert.equal(scan(dir).status,0);
@@ -85,8 +92,22 @@ test('portable manifest rejects invalid object shape without disclosing content'
   const r=scan(dir);assert.equal(r.status,1);assert.match(r.stdout,/invalid manifest JSON/);
 }));
 
+test('without the private list, personal markers are not checked and nothing else changes',()=>fixture((dir,git)=>{
+  writeFileSync(join(dir,'source.txt'),'mentions '+MARKER+'\n');git('add','source.txt');
+  const r=scan(dir,'--public');assert.equal(r.status,0,r.stdout);assert.match(r.stdout,/"markers":0/);
+  const fake=['ghp_','D'.repeat(32)].join('');
+  writeFileSync(join(dir,'source.txt'),fake+'\n');git('add','source.txt');
+  const s=scan(dir,'--public');assert.equal(s.status,1);assert.match(s.stdout,/possible secret/);
+}));
+test('the private list is read, and never scanned as a file',()=>fixture((dir,git)=>{
+  withMarkers(dir);git('add','docs/internal/public-markers.txt');
+  writeFileSync(join(dir,'source.txt'),'ordinary source\n');git('add','source.txt');
+  const r=scan(dir);assert.equal(r.status,0,r.stdout);assert.match(r.stdout,/"markers":1/);
+}));
+
 test('public mode skips the internal folder and refuses links into it',()=>fixture((dir,git)=>{
-  const marker=['Machine','B'].join(' ');
+  withMarkers(dir);
+  const marker=MARKER;
   const folder=['docs','internal'].join('/');
   mkdirSync(join(dir,folder),{recursive:true});
   writeFileSync(join(dir,folder,'record.md'),'Checked on '+marker+'\n');git('add',folder+'/record.md');

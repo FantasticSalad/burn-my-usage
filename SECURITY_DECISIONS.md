@@ -2,6 +2,24 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-11-25: the release scan's personal marker list is no longer published
+
+Problem: `tests/release-scan.mjs` held its list of personal markers in its own source, each
+split into pieces so the file didn't match itself. Splitting hides a marker from a scanner, not
+from a reader, so the public copy showed anyone what the scan looked for. A review of a sibling
+plugin found the same pattern in its scanner.
+Options: keep the list and accept that; replace it with hashes, which still say how many
+markers there are and can be tested against guesses; or keep the list out of the public tree.
+Decision: the list moved to the internal documents folder, which the public tree leaves out,
+and the scanner reads it from there when it is present, one regular expression per line. In
+a public copy, with no list, the scan checks secrets, packaging and links into the internal
+folder, as before. The scanner never scans the list file itself. The test fixtures use a
+made-up marker instead of real ones.
+Verification: the scanner's tests pass, including new cases for a copy without the list
+(secrets still caught) and for the list file being skipped. The public part of the
+development tree scans clean with the list loaded. Earlier public commits keep the old file:
+public history isn't rewritten.
+
 ## 2026-11-19: claim the run lock by creating its owner file, not by mkdir
 
 Problem: `start.sh` took the run lock with `mkdir run.lock`, relying on mkdir to fail when

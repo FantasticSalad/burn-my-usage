@@ -17,7 +17,7 @@ function fixture(fn){
     writeFileSync(join(repo,'source.txt'),'ordinary source\n');
     copyFileSync(join(here,'release-scan.mjs'),join(repo,'tests/release-scan.mjs'));
     git('add','.claude-plugin/plugin.json','source.txt','tests/release-scan.mjs');
-    git('commit','-q','-m','Private landing on '+['Machine','B'].join(' '));
+    git('commit','-q','-m','Private landing on fixture-host');
     fn(directory,repo,git);
   }finally{rmSync(directory,{recursive:true,force:true});}
 }
