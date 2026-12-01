@@ -20,7 +20,8 @@ enforcement and unattended continuation are still acceptance gates. See
 - **Works out what to do.** In order: answers you gave in the inbox, your wishlist (things
   you jotted down during the week), each repo's own TODO and roadmap docs, issues you've
   labelled (optional), then health checks: failing tests, lint and type errors, known
-  vulnerabilities, docs that no longer match the code.
+  vulnerabilities, docs that no longer match the code. Once a month it also reviews every
+  commit that reached each repo's default branch for security flaws, whoever made it.
 - **One branch per item,** named `burn/<date>-<item>`, in the repo's own style. New tests are
   checked to fail on the old code and pass on the new. Each change gets a hostile review
   before it's committed.
@@ -238,7 +239,7 @@ Everything lives in `~/.burn-my-usage` (or `$BURN_MY_USAGE_HOME`):
 | `config.md` | you | roots, usage line, push policy, repo tiers, notes |
 | `wishlist.md` | you | things to do when there's usage to spare |
 | `INBOX.md` | both | cards from the run; your ticks and notes |
-| `recurring.md` | both | weekly checks you switch on or off; runs update their dates |
+| `recurring.md` | both | recurring checks you switch on or off; runs update their dates |
 | `lessons.md` | runs | what your runs learned |
 | `ideas.md` | runs | ideas for later, never built without you |
 | `runs/<date>/` | runs | each run's queue and log |
@@ -311,9 +312,12 @@ the single effective push URL with gh and refuses public or unknown visibility. 
 push destinations are refused. File-tool writes and literal redirects use canonical paths;
 paths containing parent traversal are refused.
 
-recurring.md holds enabled checks and dates (dependency/secrets/loose-ends/CI on; docs off).
+recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI weekly
+and a security review of new commits every 28 days, on; docs off).
 Optional guard-deny.txt adds command patterns; guard-allow-mcp.txt contains exact
-user-reviewed tool names. statusline-next preserves the previous status-line command.
+user-reviewed tool names; guard-allow-ssh.txt lists ssh hosts, one per line exactly as typed
+after `ssh`, that a run may reach with session-only options (a remote shell on that host:
+list only hosts whose changes you accept going unreviewed). A run can't edit any of them. statusline-next preserves the previous status-line command.
 usage.json, usage/, active/, run.lock/, owned/, runs/ and guard.log are runtime state. No credential values
 are requested by the plugin.
 

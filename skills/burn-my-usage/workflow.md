@@ -112,8 +112,8 @@ value), or you see signs of compromise.
 6. `bash "<scripts>/usage.sh"`. On `stop`, don't start: write the run log
    and finish. On `unknown`, save current work and a handoff, then stop.
 7. **Recurring checks:** read `recurring.md` in the burn home (setup copies the shipped
-   [recurring.md](recurring.md) there) and run every enabled check not done in the last 7
-   days, before the main queue.
+   [recurring.md](recurring.md) there) and run every enabled check whose **Last run** is
+   blank or older than its **Cadence** (7 days when it names none), before the main queue.
 8. Write one line to the user saying what you are about to do. They may read it from their
    phone.
 

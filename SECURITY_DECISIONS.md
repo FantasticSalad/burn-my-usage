@@ -2,6 +2,72 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-01: ssh to hosts the user lists
+
+Problem: some recurring checks need a server: a health check of the user's own host, or
+fetching a report that only lives there. The guard refused every `ssh`, so those checks stayed
+manual, and they lapsed or became a reminder the user had to act on.
+Options: keep refusing; a forced-command key on the server that can only print a fixed report
+(no shell, but it needs a new key, a server change and a script per report); or an allow list
+of hosts the user names, where a run gets an ordinary remote shell.
+Decision: `guard-allow-ssh.txt` in the burn home, read like `guard-allow-mcp.txt` and protected
+the same way, so a run can't add to it. With no file, nothing changes. For a listed host the
+guard still refuses everything that reaches past the session: port, dynamic and remote
+forwarding, `-J` and `ProxyCommand`, `-i` and `-F`, agent and X11 forwarding, `-f`, `-N`, control
+sessions, and any `-o` but four settings. It checks options after the host as well, since ssh
+reads them there. `scp`, `sftp` and `rsync` stay refused. The guard's other rules still read
+the remote command's text, but what it does on the host isn't reviewable: listing a host means
+accepting that a run can change it, with no branch to review. The forced-command key remains
+the safer option for users who want reports only.
+Verification: 36 new guard tests (allowed and refused spellings, options after the host, the
+file's own protection). Two mutants, case-insensitive flag matching and no option check after
+the host, each fail the new tests. `bash tests/run-all.sh` and strict manifest validation pass.
+
+## 2026-11-26: a security review of new commits is a shipped recurring check
+
+Problem: a run reviews its own branches and audits dependencies, but nothing reads the commits
+that people, other tools and other sessions land on default branches. A dedicated scanning
+plugin can't fill that gap from a run: it has to be loaded when the session starts and will
+only scan after the user accepts its cost in their own words, which an unattended run never
+has. The owner kept a monthly scan with such a plugin as a manual job, and it never ran.
+Options: leave the gap; keep the manual job; a hosted CI scanner, which needs an API key and
+paid minutes; or a review procedure in `recurring.md` that the run follows itself.
+Decision: recurring check 6, on by default, every 28 days. It reads each non-skip repo's
+default-branch commits since the last commit it recorded (30 days back the first time), puts
+each candidate in the run folder, has a fresh reviewer that didn't find it argue it away (or
+argues it in writing when delegation isn't available), and turns what survives into a fix
+branch with a test that fails first, or a decision card when the fix changes a security
+default. Exploit detail stays in the run folder; where the remote is public, branch names and
+commit messages describe the fix only. Recurring checks gain an optional **Cadence** field,
+7 days when absent.
+Consequence: setup never overwrites a burn home's `recurring.md`, so an existing home gains the
+check only by copying the section in. A model's review is not a scanner: it finds what it
+reads, and a large range is read from input, auth, file, process, network and secret handling
+outwards, with what was left unread on the result line.
+Verification: `bash tests/run-all.sh` and strict manifest validation pass, and the release scan
+finds no personal markers. No run has used the check yet; the first monthly run is its test.
+
+## 2026-11-25: macOS and Windows tests run only by hand in a private repository
+
+Problem: after the 2026-11-19 change, macOS and Windows still ran on every push to the
+default branch, which is every landing. Across the owner's private repositories the month's
+included usage ran out on 12 Nov; after the budget was raised around 20 Nov, about 760 more
+weighted minutes went in five days and hosted jobs were refused again on 25 Nov. The owner
+doesn't want to pay for minutes each month.
+Options: pay for usage; keep the default-branch matrix and accept the block each month; a
+self-hosted runner, which leaves a service on a workstation that runs workflow code; or run
+macOS and Windows only when asked.
+Decision: in a private repository every push, the default branch included, runs Linux only. A
+manual run (Actions, Run workflow) runs all three. A public repository still runs all three
+every time, free, so a release pushed there keeps its macOS and Windows check.
+Consequence: in the private repository, a break that shows only under bash 3.2 or Git Bash is
+found by a manual run or the public repository's run, not at landing. Run
+`bash tests/run-all.sh` under Git Bash before landing, and start the manual run before a
+release for macOS.
+Verification: the workflow parses as YAML and the full suite passes locally on Windows. Hosted
+jobs are refused until the usage resets on 1 Dec, so the first runs after it must show one
+Linux job for a default-branch push and three for a manual run.
+
 ## 2026-11-25: the release scan's personal marker list is no longer published
 
 Problem: `tests/release-scan.mjs` held its list of personal markers in its own source, each

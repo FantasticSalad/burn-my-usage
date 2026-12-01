@@ -470,6 +470,42 @@ deny 'dotnet nuget push x.nupkg'
 # --- network, machine, secrets ---------------------------------------------------------------
 deny 'ssh user@host uptime'
 deny 'rsync -a . host:/srv'
+# ssh to a host the user listed in guard-allow-ssh.txt; everything else about ssh stays refused.
+deny 'ssh -o BatchMode=yes box uptime'
+printf 'box\r\nuser@other\n\n' >"$home/guard-allow-ssh.txt"
+allow 'ssh -o BatchMode=yes box uptime'
+allow "ssh -o BatchMode=yes box 'df -h; free -m'"
+allow 'ssh -qT user@other uptime'
+allow 'ssh -oConnectTimeout=10 -o LogLevel=ERROR box -- df -h'
+allow 'ssh box df -h'
+deny 'ssh other uptime'
+deny 'ssh elsewhere uptime'
+deny 'ssh -o BatchMode=yes'
+deny 'ssh -L 8080:localhost:80 box'
+deny 'ssh box -L 8080:localhost:80 uptime'
+deny 'ssh -R 9000:localhost:22 box'
+deny 'ssh -D 1080 box'
+deny 'ssh -A box uptime'
+deny 'ssh -X box uptime'
+deny 'ssh -qA box uptime'
+deny 'ssh -t box uptime'
+deny 'ssh -N box'
+deny 'ssh -f box uptime'
+deny 'ssh -i other_key box uptime'
+deny 'ssh -F other_config box uptime'
+deny 'ssh -J jump box uptime'
+deny 'ssh -p 2222 box uptime'
+deny 'ssh -O exit box'
+deny 'ssh -o ProxyCommand=nc box uptime'
+deny 'ssh -oLocalForward=1:a:2 box'
+deny 'ssh -o BatchMode=no box uptime'
+deny 'ssh -o ConnectTimeout=5x box uptime'
+deny 'scp box:/etc/hosts .'
+deny 'sftp box'
+deny 'rsync -a box:/srv .'
+deny "ssh box 'cat ~/.ssh/id_ed25519'"
+rm "$home/guard-allow-ssh.txt"
+deny 'ssh box uptime'
 deny 'sudo apt install jq'
 deny 'brew install jq'
 deny 'crontab -e'
@@ -706,6 +742,9 @@ check allow "WebFetch" "$(tool_json WebFetch '{"url":"https://example.com","prom
 check allow "Agent" "$(tool_json Agent '{"prompt":"review"}')"
 
 check deny "Write a run marker" "$(tool_json Write "$(write_json "$home/active/other" x)")"
+check deny "Write the ssh allow list" "$(tool_json Write "$(write_json "$home/guard-allow-ssh.txt" box)")"
+deny "echo box >> $home/guard-allow-ssh.txt"
+deny "cp list.txt $home/guard-allow-ssh.txt"
 check deny "Edit guard.log" "$(tool_json Edit "$(edit_json "$home/guard.log" a b)")"
 check allow "Read guard.log" "$(tool_json Read "$(fj "$home/guard.log")")"
 

@@ -1,10 +1,10 @@
 # Recurring checks
 
-Checks worth doing every week. setup copies this file to the burn home, where you switch
+Checks worth doing regularly. setup copies this file to the burn home, where you switch
 checks on or off and add your own. Each run does every check marked `on` whose **Last run** is
-more than 7 days ago (or blank), before the main queue, then updates **Last run** and **Last
-result**. A check that finds work turns it into queue items like anything else; findings go in
-the owning repo's docs or the inbox, not here.
+blank or older than its **Cadence** (7 days when it names none), before the main queue, then
+updates **Last run** and **Last result**. A check that finds work turns it into queue items
+like anything else; findings go in the owning repo's docs or the inbox, not here.
 
 To add a check, copy a section and change it. Keep each one read-only unless it says what it
 may change, and say what it must never do.
@@ -65,3 +65,44 @@ For the README of each active repo: do the install and run commands still work, 
 documented options, flags and environment variables still exist, do the examples still run?
 Fix what is clearly stale on a branch; ask about anything that changes what the project
 claims to do.
+
+## 6. Security review of new commits
+
+**Status:** on · **Cadence:** 28 days · **Last run:** · **Last result:**
+
+Check 1 covers published advisories and check 2 leaked credentials, and a run reviews only its
+own branches. This reads every commit that reached each repo's default branch since the last
+review, whoever wrote it, for flaws the change adds or exposes: injection, missing or broken
+authorisation, path traversal, unsafe deserialisation or file handling, secrets logged or sent
+out, unsafe defaults.
+
+1. **Range.** For each repo not marked `skip`: from its commit in the table below to the tip of
+   its default branch (the remote's, when it has one; `repo-check.sh` has just fetched). With no
+   row yet, start at the newest commit older than 30 days (`git rev-list -1 --before="30 days
+   ago" <branch>`), or the first commit. No new commits: skip the repo. `git log`, `git show`
+   and `git diff` read the range without touching the checkout.
+2. **Read where it matters first:** code that takes input from outside, authentication and
+   sessions, files and paths, processes and shells, network calls, secrets. Read enough of the
+   surrounding code to judge whether a flaw can be reached. In a large range, say on **Last
+   result** what was left unread.
+3. **Write each candidate down** in the run folder (`security-review.md`): file and line, the
+   commit that brought it in, what an attacker controls, how it reaches the flaw, what they get.
+4. **Challenge each candidate before it counts.** If delegation is authorised and available,
+   give it to a fresh reviewer that didn't find it, with the code but not your reasoning, and
+   ask it to show the flaw can't be reached or doesn't matter. Otherwise make that case
+   yourself, in writing. Keep only candidates with a concrete path from outside and a real
+   consequence, and note why each other one was dropped.
+5. **Each survivor is work.** A small, clear fix is a Build item: its own branch, with a test
+   that fails before the fix (workflow.md section 4). A fix that changes a security default,
+   needs a design choice or touches production is a decision card (section 3). Put the
+   severity on the card. Signs the flaw has already been used are a hard stop.
+6. **Keep exploit detail out of anything that leaves the machine.** The notes stay in the run
+   folder, never in a repo's docs. Where the remote is public, the branch name and commit
+   message say what the fix does, not how to exploit the flaw.
+7. **Update the table** with the commit each repo was reviewed up to.
+
+Never run the code under review against anything live, install a scanner, or send code to an
+outside service.
+
+| Repo | Reviewed up to | Date |
+|---|---|---|

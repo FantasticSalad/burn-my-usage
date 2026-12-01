@@ -166,7 +166,7 @@ protected_path() {
     */.gitlab-ci.yml/* | */azure-pipelines.yml/* | */jenkinsfile/* | */bitbucket-pipelines.yml/*) return 0 ;;
   esac
   case "$p" in
-    "$home_n"/config.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
+    "$home_n"/config.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
   esac
   return 1
 }
@@ -1156,6 +1156,69 @@ skip_prefix() {
   REPLY=$((n - $#))
 }
 
+ssh_flags_ok() {
+  # $1 = a flag cluster such as -qT. Only flags that add nothing beyond the session itself. Case
+  # matters (-a/-A, -x/-X, -t/-T), so this compares with [ = ], which nocasematch doesn't touch.
+  local f=${1#-} c i
+  [ -n "$f" ] || return 1
+  for ((i = 0; i < ${#f}; i++)); do
+    c=${f:i:1}
+    [ "$c" = T ] || [ "$c" = q ] || [ "$c" = n ] || [ "$c" = x ] || [ "$c" = a ] || return 1
+  done
+}
+
+ssh_option_ok() {
+  # $1 = the value of one -o. Option names are case-insensitive in ssh, as they are here.
+  [[ $1 =~ ^(batchmode=yes|stricthostkeychecking=yes|connecttimeout=[0-9]+|loglevel=(quiet|error))$ ]]
+}
+
+ssh_allowed() {
+  # ssh to a host the user listed in guard-allow-ssh.txt (one name per line, exactly as typed
+  # after ssh; the run can't edit the file). With no file, or any other host, ssh is refused
+  # as before. Forwarding, jump hosts, other keys and config files, agent or X11 forwarding,
+  # background and shared sessions are refused: only -T -q -n -x -a and four -o settings pass.
+  # ssh reads options after the host too, up to the first word of the remote command, so they
+  # are checked there as well. What the remote command does is the user's accepted risk; the
+  # rest of the guard still reads its text (secret paths, guard-deny.txt).
+  local host="" a line
+  while [ $# -gt 0 ]; do
+    unquote "$1"
+    a=$REPLY
+    case "$a" in
+      --)
+        shift
+        if [ -z "$host" ] && [ $# -gt 0 ]; then unquote "$1"; host=$REPLY; fi
+        break
+        ;;
+      -o)
+        unquote "${2-}"
+        ssh_option_ok "$REPLY" || { REPLY="ssh -o ${2-} isn't allowed in a burn run; only BatchMode=yes, StrictHostKeyChecking=yes, ConnectTimeout and LogLevel quiet or error"; return 1; }
+        shift $(($# > 1 ? 2 : 1))
+        ;;
+      -o*)
+        ssh_option_ok "${a#-o}" || { REPLY="ssh $a isn't allowed in a burn run; only BatchMode=yes, StrictHostKeyChecking=yes, ConnectTimeout and LogLevel quiet or error"; return 1; }
+        shift
+        ;;
+      -*)
+        ssh_flags_ok "$a" || { REPLY="ssh $a isn't allowed in a burn run: no forwarding, jump hosts, other keys or config files; only -T -q -n -x -a and -o"; return 1; }
+        shift
+        ;;
+      *)
+        [ -z "$host" ] || break
+        host=$a
+        shift
+        ;;
+    esac
+  done
+  REPLY="ssh reaches another machine; a burn run stays on this one unless the host is listed in guard-allow-ssh.txt"
+  [ -n "$host" ] && [ -f "$home/guard-allow-ssh.txt" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] && [ "$line" = "$host" ] && return 0
+  done <"$home/guard-allow-ssh.txt"
+  return 1
+}
+
 check_segment() {
   # $1 = directory, $2 = one simple command
   local dir=$1 w largs a target
@@ -1191,7 +1254,8 @@ check_segment() {
     git) check_git "$dir" "$@" ;;
     rm | rimraf | rmdir | rd | del | erase | ri | remove-item | find) check_delete "$w" "$dir" "$@" ;;
     gh) check_gh "$@" ;;
-    ssh | scp | sftp | rsync | mosh | telnet) deny "$w reaches another machine; a burn run stays on this one" ;;
+    ssh) ssh_allowed "$@" || deny "$REPLY" ;;
+    scp | sftp | rsync | mosh | telnet) deny "$w reaches another machine; a burn run stays on this one" ;;
     vercel | netlify | flyctl | fly | heroku | wrangler | firebase | railway | surge | serverless | sls | eb | amplify | cdk | sam | gcloud | az | doctl | aws)
       deny "$w deploys or changes cloud resources" ;;
     kubectl | helm | terraform | tofu | pulumi | ansible-playbook | nomad | docker-compose)
@@ -1310,8 +1374,8 @@ check_shell() {
     *limit-hit*) deny "the limit-hit folder records when the usage limit stopped an until-limit run; a run never changes it" ;;
   esac
   case "$cmd" in
-    *inbox.md* | *burn-my-usage/active* | *burn-my-usage\\active* | *"$home"/active* | *"$home_n"/active* | *run.lock* | *codex.json* | *guard.log* | *guard-deny.txt* | *guard-allow-mcp.txt* | *roots.txt* | *page-answers*)
-      re='>[[:space:]]*["'"'"']?[^[:space:]]*(inbox\.md|/active|\\active|run\.lock|codex\.json|guard\.log|guard-deny\.txt|guard-allow-mcp\.txt|roots\.txt|page-answers)'
+    *inbox.md* | *burn-my-usage/active* | *burn-my-usage\\active* | *"$home"/active* | *"$home_n"/active* | *run.lock* | *codex.json* | *guard.log* | *guard-deny.txt* | *guard-allow-mcp.txt* | *guard-allow-ssh.txt* | *roots.txt* | *page-answers*)
+      re='>[[:space:]]*["'"'"']?[^[:space:]]*(inbox\.md|/active|\\active|run\.lock|codex\.json|guard\.log|guard-deny\.txt|guard-allow-mcp\.txt|guard-allow-ssh\.txt|roots\.txt|page-answers)'
       [[ $cmd =~ $re ]] && deny "INBOX.md, the run markers and the guard's files are never written from the shell. Edit the inbox with the Edit tool; the run ends with stop.sh"
       re='(^|[^a-z0-9_.-])(tee|mv|cp|rm|rmdir|del|erase|truncate|dd|ln|touch|install|chmod|unlink|shred|set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|rename-item|new-item|python3?|py|node|deno|bun|ruby|perl|php|awk|gawk)([^a-z0-9_-]|$)|sed[^|;&]*[[:space:]]-[a-z]*i|git[[:space:]][^|;&]*(checkout|restore|reset|stash|rm|mv|clean|apply)'
       [[ $cmd =~ $re ]] && deny "INBOX.md, the run markers and the guard's files are never changed from the shell. Read them with Read, edit the inbox with Edit; the run ends with stop.sh"
