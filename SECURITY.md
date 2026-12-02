@@ -144,7 +144,8 @@ credits or use provider-side billing caps.
 line (default 90%), counting their own usage. The skill checks it after every item.
 
 An until-limit run (2026-11-19, below) has no stop line: it carries on without usage data
-until Claude Code's usage limit stops it, so only the billing settings bound its cost.
+until Claude Code's usage limit stops it, so only the billing settings bound its cost. The
+user can make it the default for a run started without a mode (`default_mode`, 2026-12-02).
 
 ## What the guard cannot stop
 
@@ -235,6 +236,42 @@ practice: if your remote protects the default branch, nothing reaches it without
   the refusal.
 
 ## Decision log
+
+### 2026-12-02: Until-limit as the user's default, and the run's own records without usage
+
+**Problem.** Some users start nearly every run with plenty of usage left and never want the
+usage check: from the VS Code panel a plain run stops at once on stale data, and typing the
+mode every time is easy to forget. Separately, a run stopped for usage couldn't write its own
+log: the guard's exemption for files in the burn home compared the raw path, and Claude Code
+on Windows sent it with backslashes, so the cost gate refused the run log the workflow asks for.
+
+**Options.** Make until-limit the product default (every user would lose the stop line, and
+anyone with extra usage on would be billed); have the run pick the mode from a note in its
+config (the workflow says a run never picks it); or a config setting that `start.sh` reads
+itself. For the path: normalise it, as every other path check in the guard already does.
+
+**Decision.** `default_mode: run | until-limit` in config.md, `run` when absent. `start.sh`
+reads it: with `until-limit` and no flag it starts an until-limit run and says so; `--run`
+starts a run with usage checks whatever it says. A value it can't use, or a host other than
+Claude Code, means a run with usage checks, and start.sh says why. The run still never picks
+the mode: config.md is the user's, and the guard refuses a run's edits to it. The guard now
+normalises a file-tool path before the burn-home exemption, so the log, queue, handoffs and
+inbox can always be written, and anything outside the burn home still meets the cost gate.
+Backslashes count as separators there on Windows only: elsewhere a backslash is part of a
+file name, so such a path isn't the burn home. The first version normalised them everywhere.
+Linux CI failed its new test, and the cause showed a gap: from a linked worktree on a burn
+branch, a write to a file named like the burn home with backslashes would have skipped the
+cost gate.
+
+**Accepted risk.** As for until-limit (below): no stop line, and with paid extra usage on the
+limit never comes. The user opts in per config; setup recommends `run` and says why.
+
+**Verification.** `tests/until-limit.test.sh` gains 7 checks (40 in all), each failing on the
+previous `start.sh`; the ordinary-run checks already there are unchanged and pass.
+`tests/guard.test.sh` gains 3: the run log with missing usage data, the same path with
+backslashes (allowed on Windows, where it fails on the previous guard; refused elsewhere, run
+from a burn-branch worktree), and a folder whose name only starts like the burn home (still
+refused).
 
 ### 2026-11-19: Until-limit runs: no stop line, and the limit ends the run
 

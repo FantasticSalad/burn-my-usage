@@ -287,7 +287,16 @@ check_file_tool() {
   fi
   case "$tool" in Read | Grep | Glob) return 0 ;; esac
   reject_parent_write "$p"
-  case "$p" in "$home"/*) ;; *) cost_gate ;; esac
+  # The run's own records (log, queue, handoffs, inbox) need no usage check: a run that stops
+  # for usage still has to write them. Compared normalised, because Claude Code can send a
+  # Windows path with backslashes, which the raw path never matched. Elsewhere a backslash is
+  # part of a file name, so a path with one isn't the burn home and keeps the check.
+  norm "$p"
+  if [ "$windows" = 1 ] || [[ $p != *\\* ]]; then
+    under "$REPLY" "$home_n" || cost_gate
+  else
+    cost_gate
+  fi
   if protected_path "$p" || { [ -n "$lp" ] && protected_path "$lp"; }; then
     deny "$p is agent, CI or git configuration, or one of the run's own controls. Changing it changes what runs with the user's credentials, so it needs the user: write it up as a question in the inbox"
   fi

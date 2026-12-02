@@ -186,6 +186,9 @@ Code carrying on by itself after the limit resets, whichever comes first.
 - **Keep the conversation open.** Only the run's own session can finish it. If you close it,
   reopen the same conversation from the history and send any message.
 - In the VS Code panel, pick auto mode in the mode menu before you start.
+- **Make it the default** with `default_mode: until-limit` in config.md, if you mostly start
+  runs with plenty of usage left. Then `/burn-my-usage` alone runs until the limit, and
+  `/burn-my-usage run` gives you the stop line for the odd week you want it.
 
 ## Your week with it
 
@@ -222,7 +225,8 @@ It is optional and off by default, because card text is then stored on claude.ai
 
 | Command | What it does |
 |---|---|
-| `/burn-my-usage` | A full run |
+| `/burn-my-usage` | A full run, in the mode `default_mode` names (`run` unless you change it) |
+| `/burn-my-usage run` | A full run that stops at your stop line, whatever `default_mode` says |
 | `/burn-my-usage until-limit` | A full run with no stop line, until Claude Code's usage limit; then it wraps up |
 | `/burn-my-usage setup` | First-time setup, or fill in what's missing |
 | `/burn-my-usage plan` | Build and show the queue; change nothing |
@@ -304,16 +308,19 @@ alone.
 
 Config lives at ~/.burn-my-usage/config.md, moved by BURN_MY_USAGE_HOME. Setup must confirm
 roots and write matching absolute roots.txt; there is no implicit repository permission.
-New defaults: stop_at 90 (strictly between 0 and 100), push_branches never, max_open_branches 3,
-require_guard yes, ideas yes, issues off, burn_label burn-ok, trusted_issue_authors empty.
+New defaults: stop_at 90 (strictly between 0 and 100), default_mode run, push_branches never,
+max_open_branches 3, require_guard yes, ideas yes, issues off, burn_label burn-ok,
+trusted_issue_authors empty.
 High/low/skip lists and run notes start empty. Existing values are never overwritten.
 Push choices are never, private and all; only origin is supported. Private mode verifies
 the single effective push URL with gh and refuses public or unknown visibility. Multiple
 push destinations are refused. File-tool writes and literal redirects use canonical paths;
 paths containing parent traversal are refused.
 
-recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI weekly
-and a security review of new commits every 28 days, on; docs off).
+recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI
+weekly; a security review of new commits and a docs check every 28 days; all on). The docs check
+measures what agents load at startup and every Markdown file against the budgets in
+docs/DOCS-BUDGET.md with scripts/docs-budget.sh, which is read-only.
 Optional guard-deny.txt adds command patterns; guard-allow-mcp.txt contains exact
 user-reviewed tool names; guard-allow-ssh.txt lists ssh hosts, one per line exactly as typed
 after `ssh`, that a run may reach with session-only options (a remote shell on that host:

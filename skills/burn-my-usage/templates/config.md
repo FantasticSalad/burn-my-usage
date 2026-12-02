@@ -6,6 +6,7 @@ Every run reads this. Edit it freely; a run never changes it (the guard refuses)
 
 - roots:                 # folders that hold your repos, comma-separated
 - stop_at: 90                   # stop at this % of the weekly limit, your own use included
+- default_mode: run             # run, or until-limit: no stop line, Claude Code's limit ends it (extra usage off)
 - push_branches: never        # private (only to private GitHub repos), all, or never
 - max_open_branches: 3          # per repo: no new branch while this many await your answer
 - require_guard: yes            # yes: if the guard isn't running, a run only writes briefs

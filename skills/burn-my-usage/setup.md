@@ -94,6 +94,12 @@ Existing config is preserved; never silently change an existing push choice.
 Ask what share of the weekly limit a run may take, counting what they used themselves
 (80, 90 (recommended), 95). Write `stop_at:`.
 
+Then ask whether a plain `/burn-my-usage` should check usage at all. `run` (recommended)
+stops at that line. `until-limit` suits someone who mostly starts runs with plenty of usage
+left, or from a client whose status line doesn't refresh: no stop line, and Claude Code's
+own usage limit ends the run. Only with extra usage off: with it on, the limit never comes
+and the work past it is billed. Write `default_mode:`.
+
 ## 6. Usage and guard
 
 Follow the selected host binding for usage and guard verification. Show any proposed

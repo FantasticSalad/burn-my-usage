@@ -106,7 +106,8 @@ then, inside Claude Code:
   It has no stop line and needs no usage data: it works until Claude Code's usage limit
   stops it, and the next turn wraps up. Extra usage must be off, or the limit never comes
   and the work past it is billed. Keep the panel's conversation open: only the run's own
-  session can finish it.
+  session can finish it. If they chose `default_mode: until-limit` (setup.md step 5), plain
+  `/burn-my-usage` already runs this way.
 
 Finish setup with a summary: where the burn home is, what was written, what to do next.
 

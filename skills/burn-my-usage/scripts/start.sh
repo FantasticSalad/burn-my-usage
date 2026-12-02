@@ -5,19 +5,30 @@
 #   bash start.sh --until-limit <session id>
 #        no stop line: the run works until Claude Code's usage limit stops it, then wraps up
 #        on the next turn (until-limit.sh). For clients whose status line doesn't refresh.
+#        default_mode: until-limit in config.md makes this the mode of a run started with
+#        neither flag.
+#   bash start.sh --run <session id>
+#        a run with usage checks and the stop line, whatever default_mode says.
 #   bash start.sh --paths      print the paths and what exists; change nothing (plan, status)
 set -eu
 . "$(dirname "$0")/lib.sh"
 
 until_limit=0
-if [ "${1:-}" = --until-limit ]; then
-  until_limit=1
-  shift
-  if [ "$BMU_HOST" != claude-code ]; then
-    echo 'ERROR: --until-limit needs Claude Code, whose StopFailure hook reports the usage limit' >&2
-    exit 2
-  fi
-fi
+checked=0
+case "${1:-}" in
+  --until-limit)
+    until_limit=1
+    shift
+    if [ "$BMU_HOST" != claude-code ]; then
+      echo 'ERROR: --until-limit needs Claude Code, whose StopFailure hook reports the usage limit' >&2
+      exit 2
+    fi
+    ;;
+  --run)
+    checked=1
+    shift
+    ;;
+esac
 
 report_files() {
   for f in config.md INBOX.md wishlist.md recurring.md lessons.md roots.txt usage.json guard.log; do
@@ -51,6 +62,7 @@ if [ "${1:-}" = --paths ]; then
   report_version
   echo "LOCAL_TIME=$(local_time)"
   report_files
+  echo "DEFAULT_MODE=$(config_value default_mode run)"
   exit 0
 fi
 
@@ -84,6 +96,27 @@ if [ "$has_root" = 0 ]; then
   echo "NO_ROOTS: nothing was started. roots.txt in the burn home needs at least one absolute"
   echo "repository folder, one per line. Tell the user to run /burn-my-usage setup."
   exit 3
+fi
+
+# The user's default for a run started with neither flag. Only they set it: a run can't edit
+# config.md (the guard refuses). Anything it can't use means a run with usage checks, the
+# cautious choice.
+from_config=0
+mode_note=""
+if [ "$until_limit" = 0 ] && [ "$checked" = 0 ]; then
+  default_mode=$(config_value default_mode run)
+  case "$default_mode" in
+    run) ;;
+    until-limit)
+      if [ "$BMU_HOST" = claude-code ]; then
+        until_limit=1
+        from_config=1
+      else
+        mode_note="DEFAULT_MODE_IGNORED: default_mode until-limit needs Claude Code; this is a run with usage checks."
+      fi
+      ;;
+    *) mode_note="DEFAULT_MODE_IGNORED: default_mode in config.md is '$default_mode', not run or until-limit; this is a run with usage checks." ;;
+  esac
 fi
 
 primary=${ids%%
@@ -179,5 +212,7 @@ if [ "$until_limit" = 1 ]; then
   echo "UNTIL_LIMIT=on: no stop line and no usage checks. The run works until Claude Code's usage"
   echo "limit stops it, then wraps up on the next turn. Extra usage must be off (claude.ai Settings >"
   echo "Usage): with it on, the limit never stops the run and the work past it is billed."
+  [ "$from_config" = 0 ] || echo "  (default_mode in config.md; /burn-my-usage run starts a run with usage checks instead)"
 fi
+[ -z "$mode_note" ] || echo "$mode_note"
 echo "NEXT: run  echo burn-guard-selftest  . A denial that says 'self-test OK' means the guard is on."

@@ -770,6 +770,17 @@ g -C "$lib" add fake.txt
 allow 'git commit -m staged' "$lib"
 mv "$home/usage.json" "$home/saved-usage.json"
 check deny "missing usage refuses repository edit" "$(tool_json Edit "$(edit_json "$lib/src/a.py" a b)")"
+# A run that stops for usage still writes its log and handoff in the burn home. Claude Code on
+# Windows can send the path with backslashes, which the raw comparison never matched.
+check allow "missing usage still allows the run log in the burn home" "$(tool_json Write "$(write_json "$home/runs/r1/log.md" x)")"
+# A backslash separates folders only on Windows. Elsewhere it is part of a file name, so the
+# path isn't the burn home and keeps the usage check, even from a linked worktree on a burn
+# branch, where the guard's later checks would let the write through.
+case "${OSTYPE:-}" in msys* | cygwin* | win*) bs=allow ;; *) bs=deny ;; esac
+pushd "$lib" >/dev/null
+check "$bs" "missing usage: a backslashed burn-home path is the burn home on Windows only" "$(tool_json Write "$(write_json "${home//\//\\}\\runs\\r1\\log.md" x)")"
+popd >/dev/null
+check deny "missing usage refuses a folder that only starts like the burn home" "$(tool_json Write "$(write_json "$home-other/log.md" x)")"
 mv "$home/saved-usage.json" "$home/usage.json"
 
 # --- run ends ----------------------------------------------------------------------------------

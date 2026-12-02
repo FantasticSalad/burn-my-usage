@@ -108,6 +108,26 @@ bash "$s/start.sh" --until-limit sess-a >/dev/null
 check "start clears an old record" '[ ! -e "$home/limit-hit/sess-a" ] && [[ $(bash "$s/usage.sh") == *verdict=go* ]]'
 bash "$s/stop.sh" sess-a >/dev/null
 
+# --- default_mode in config.md: until-limit without the flag; --run for usage checks ------------
+printf -- '- stop_at: 90\n- default_mode: until-limit   # no stop line\n' >"$home/config.md"
+out=$(bash "$s/start.sh" sess-a)
+check "default_mode starts an until-limit run with no flag" '[[ $out == *UNTIL_LIMIT=on* && $out == *"default_mode in config.md"* ]] && grep -qx "mode until-limit" "$home/active/sess-a"'
+check "and it goes on without usage data" '[[ $(bash "$s/usage.sh") == *verdict=go* ]]'
+bash "$s/stop.sh" sess-a >/dev/null
+out=$(bash "$s/start.sh" --run sess-a)
+check "--run starts a run with usage checks anyway" '[[ $out == *RUN_DIR=* && $out != *UNTIL_LIMIT* ]] && [ -f "$home/active/sess-a" ] && ! grep -q mode "$home/active/sess-a" && [[ $(bash "$s/usage.sh") == *verdict=unknown* ]]'
+bash "$s/stop.sh" sess-a >/dev/null
+check "--paths reports the default" '[[ $(bash "$s/start.sh" --paths) == *DEFAULT_MODE=until-limit* ]]'
+out=$(BMU_HOST=codex bash "$s/start.sh" sess-c 2>&1); rc=$?
+check "Codex runs with usage checks and says why" '[ "$rc" = 0 ] && [[ $out == *DEFAULT_MODE_IGNORED* && $out != *UNTIL_LIMIT* ]]'
+BMU_HOST=codex bash "$s/stop.sh" sess-c >/dev/null
+printf -- '- default_mode: until-limt\n' >"$home/config.md"
+out=$(bash "$s/start.sh" sess-a)
+check "a value it can't use means usage checks" '[[ $out == *DEFAULT_MODE_IGNORED* && $out != *UNTIL_LIMIT* ]] && ! grep -q mode "$home/active/sess-a"'
+bash "$s/stop.sh" sess-a >/dev/null
+printf -- '- stop_at: 90\n' >"$home/config.md"
+check "without the setting, --paths says run" '[[ $(bash "$s/start.sh" --paths) == *DEFAULT_MODE=run* ]]'
+
 # --- Codex can't use it; malformed input is ignored ---------------------------------------------
 out=$(BMU_HOST=codex bash "$s/start.sh" --until-limit sess-c 2>&1); rc=$?
 check "Codex refuses the mode" '[ "$rc" != 0 ] && [ ! -e "$home/run.lock" ]'

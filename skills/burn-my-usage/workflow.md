@@ -21,14 +21,18 @@ If you lose the thread after a context compaction, re-read this file and the run
 ## Modes
 
 Read the mode supplied by the host:
-- *(empty)* or `run`: a full run, sections 0 to 7.
+- *(empty)*: a full run, sections 0 to 7. If `config.md` says `default_mode: until-limit`,
+  `start.sh` makes it an until-limit run by itself (it prints `UNTIL_LIMIT=on`).
+- `run`: a full run with usage checks and the stop line, whatever `default_mode` says. Start
+  it with `start.sh --run "<session>"`.
 - `until-limit`: a full run with no stop line, for a client whose status line doesn't
   refresh, such as the VS Code panel. Start it with `start.sh --until-limit "<session>"`.
   `usage.sh` then says `go` without usage data until Claude Code's usage limit (the 5-hour
   or the weekly one, whichever comes first) stops the run, and `stop` after that. The turn
   after the limit, whether the user's next message or Claude Code carrying on by itself after
   the reset, is told the run is over: commit the item in hand as WIP (section 4's `stop`)
-  and finish (section 7). Only the user's own argument selects this mode; never pick it.
+  and finish (section 7). Only the user selects this mode, by their own argument or by
+  `default_mode` in their config, which a run can't change; never pick it yourself.
 - `setup`: follow [setup.md](setup.md). The user is present for this one, so asking is fine.
 - `plan`: a dry run with no repo or inbox changes. `bash "<scripts>/start.sh" --paths`,
   then section 1 steps 3, 5 and 6, read the inbox without acting on it, build the queue
@@ -86,8 +90,8 @@ value), or you see signs of compromise.
 
 ## 1. Start
 
-1. `bash "<scripts>/start.sh" "<session>"`, with `--until-limit` before the session in
-   that mode. It marks the run
+1. `bash "<scripts>/start.sh" "<session>"`, with `--until-limit` or `--run` before the
+   session in those modes. It marks the run
    active and prints `BURN_HOME`,
    `RUN_DIR` and what exists. If it says `HAS_config=no`, `NO_CONFIG` or `NO_ROOTS`, stop
    (see Modes); without a config or a usable roots.txt it starts nothing and exits non-zero.

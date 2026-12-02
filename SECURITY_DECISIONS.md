@@ -2,6 +2,23 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-01: the docs check reads the user's own instruction files
+
+Problem: to measure what agents load at startup, recurring check 5 has to read files outside
+the repositories: the user's `~/.claude/CLAUDE.md`, its imports and rules, Codex's
+`AGENTS.md`, and optionally a memory index. Those can hold personal working rules.
+Options: measure repositories only (the startup figure would leave out the part every session
+pays for); read the user's files in the run's context; or measure them with a script that
+prints only numbers and paths.
+Decision: the script. `docs-budget.sh` reads those files to count bytes, lines, rule-like lines
+and imports. It prints sizes and paths, never content, and changes nothing. It refuses a
+`--memory` path inside the agent's session store, which the guard already keeps a run out of.
+Step 3 of the check reads instruction files inside the roots. Files outside them get
+cards only: the run proposes, the user edits. `--no-global` leaves the user's files out.
+Verification: 63 tests on synthetic fixtures, including the session-store refusal in both path
+styles, the read-only check, and a path with a space and an apostrophe. Two mutants (links
+inside code fences counted, rules with `paths:` loaded at startup) each fail the suite.
+
 ## 2026-12-01: ssh to hosts the user lists
 
 Problem: some recurring checks need a server: a health check of the user's own host, or

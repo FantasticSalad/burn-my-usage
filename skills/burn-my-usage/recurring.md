@@ -57,14 +57,67 @@ For repos with a GitHub remote and `gh` signed in: `gh run list --branch <defaul
 A red default branch is the first Build item for that repo if the cause is clear from the log
 (`gh run view <id> --log-failed`); otherwise a card with the failing step and your best guess.
 
-## 5. Docs that contradict the code
+## 5. Docs: what agents load, what's out of date, what's broken
 
-**Status:** off · **Last run:** · **Last result:**
+**Status:** on · **Cadence:** 28 days · **Last run:** · **Last result:**
 
-For the README of each active repo: do the install and run commands still work, do the
-documented options, flags and environment variables still exist, do the examples still run?
-Fix what is clearly stale on a branch; ask about anything that changes what the project
-claims to do.
+Every Markdown file in each repo not marked `skip`, with the most care for the instruction
+files agents load at the start of every session (CLAUDE.md, AGENTS.md, their imports and
+rules), because every line there is paid for in every session and competes with the task.
+It replaces the older README-only check. Budgets and their sources: `docs/DOCS-BUDGET.md` in
+the plugin.
+
+| What | Warn | Error |
+|---|---|---|
+| Each file loaded at startup | over 200 lines | |
+| Everything loaded at startup, per agent | over 32,768 bytes | Codex's project files over its cap |
+| Memory index (when the user names one below) | over 160 lines or 20,000 bytes | over 200 lines or 25,000 bytes |
+| Instruction file below the root, or rule with `paths:` | | over 40,000 characters |
+| Any other Markdown file | over 100,000 bytes | over 256,000 bytes |
+
+Errors mean an agent loses content: Codex stops loading, Claude drops or truncates, a
+whole-file read is refused, or a link or import leads nowhere. Warnings are prompts to review.
+
+1. **Measure.** `bash "<scripts>/docs-budget.sh" <repo>` for each repo, with `--memory` and
+   `--cap` when the notes below give them. It's read-only and prints findings and one `load`
+   line per agent (bytes, tokens at four bytes each, lines that read as rules, files). Put
+   each repo's load figures on **Last result**, so the next run can show the trend.
+2. **Fix what is provable**, on one `burn/` branch per repo:
+   - a broken link or import: find the target's new path (`git log --follow
+     --diff-filter=R --name-status -- <old path>`, or the same file name elsewhere); if there
+     is none, unlink the text and say so in the commit;
+   - a log that only grows (a decision log, changelog or session log) over the doc budget:
+     move whole older entries, unedited, into a dated archive file beside it, and leave a line
+     saying where they went. Never move an entry that something else links to by heading
+     without updating the link.
+3. **Read for what a tool can't prove**, in every file named on a `load` line inside the
+   repo, every file over a budget, and each README:
+   - rules a linter, formatter or type checker already enforces (confirm the config enforces
+     it before saying so);
+   - procedures for occasional tasks (releases, migrations, one tool's setup) in a file
+     loaded every session, which belong in a doc read when needed;
+   - a bare path with no word on what it is for or when to read it;
+   - an instruction file with one commit since it was generated, never revised;
+   - instructions that conflict, in one file or across the user's and the repo's files;
+   - the same rule in more than one loaded file;
+   - dated history in an instruction file ("since March, after the outage..."), which belongs
+     in a decision log;
+   - anything a doc names that no longer exists: files, scripts, commands, flags,
+     environment variables, functions, headings. Grep before claiming. Don't run commands
+     that install or change anything to find out.
+4. **Challenge each finding** from step 3 before it counts, as in check 6: argue that it's
+   wrong, using the files themselves. Conflicts most of all: detectors flag them wrongly
+   about half the time.
+5. **Who decides.** Anything that changes what an instruction tells an agent (deleting,
+   moving, rewording or splitting a rule or an instruction file) is a decision card with the
+   proposed text, never a fix: agents' behaviour changes with it. So is a doc over budget
+   that isn't a log, with the split proposed as an outline. Files outside the roots (the
+   user's own instruction files, a memory index) get cards only.
+
+Never delete a doc, rewrite history, or read the agent's session store. Measuring is
+read-only; changes go on branches.
+
+**Here:** (memory index path and Codex cap, if any: `--memory <file>`, `--cap <bytes>`)
 
 ## 6. Security review of new commits
 
