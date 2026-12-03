@@ -8,9 +8,10 @@ Recurring checks (`recurring.md`) run only at the start of a burn run. A week wi
 usage means no run, so a weekly check lapses and nothing says so. When the next run does
 happen, it spends the start of its budget catching up on checks rather than on the queue.
 
-Some checks also need something an unattended run should never have: a server reached over
-SSH, a mail connector, or the user's eye on what comes back. Users keep those in a separate
-routine they run by hand, and the burn inbox never hears about them.
+Some checks also need something an unattended run doesn't have by default: a server reached over
+SSH, a mail connector, or the user's eye on what comes back. Since this was written a user can
+opt in to the first two (`guard-allow-ssh.txt`, and recurring check 7 for mail). Checks nobody
+opted in to stay in a separate routine run by hand, and the burn inbox never hears about them.
 
 ## What it would do
 

@@ -82,7 +82,7 @@ During a run it refuses:
 | Scope | edits and shell redirects outside the folders in `roots.txt`, the burn home and temp directories; parent traversal in write paths; ordinary file edits in primary checkouts or non-`burn/` worktrees | reads anywhere; canonical writes in linked `burn/` worktrees and non-repository scratch |
 | Inbox | any edit that adds a ticked box to `INBOX.md`; any shell command that names it and could write it (a redirect, `cp`/`mv`/`tee`, `sed -i`, an interpreter, a git command that rewrites files) | reading it, adding cards with empty boxes, moving cards |
 | Inbox page | the `Artifact` tool (publishing, reading, deleting or pinning any page); `ArtifactData` on any page but the `inbox_page` in `config.md`, or with none set; on that page, any write to `answers`, any `batch`, any call that names `action`, `url`, `collection` or `out_dir` twice, and saving anything to disk except `answers` into `<burn home>/page-answers/<session>`; writing that folder by Write/Edit or from the shell | reading the page's `items` and `answers`; writing one `items` document at a time |
-| Tools | `AskUserQuestion`, `ExitPlanMode` (they would stall the run), cross-session messages, scheduling, and MCP tools whose names look like writes (`send`, `create`, `update`, `delete`, ...) unless allowed by name in `guard-allow-mcp.txt` | reads and searches |
+| Tools | `AskUserQuestion`, `ExitPlanMode` (they would stall the run), cross-session messages, scheduling, and MCP tools whose names look like writes (`send`, `create`, `update`, `delete`, `unlabel`, ...) unless allowed by name in `guard-allow-mcp.txt`; a tool listed there as `tool field=value`, for any other value or when the call names that field twice | reads and searches; a listed tool, or a `field=value` entry's exact value |
 
 Every refusal is appended to `<burn home>/guard.log`, which the run reads for its report.
 
@@ -193,7 +193,9 @@ through:
   `${HOME}`, `$USERPROFILE` and `${USERPROFILE}` is resolved from the current folder, so
   `$TMPDIR/x` passes when that folder is inside the roots. `>&path` and `>& path` are checked
   since 2026-10-12. DESIGN.md question 9.
-- **Exfiltration by GET.** Data in a URL's query string through `curl` or WebFetch.
+- **Exfiltration by GET.** Data in a URL's query string through `curl` or WebFetch. It matters
+  most with recurring check 7 on (off by default): that run reads your mail, and mail can carry
+  instructions (SECURITY_DECISIONS.md, 2026-12-02).
 - **Tools with innocent names.** An MCP tool that writes but is called `sync_state`.
 - **Its own off switch.** `stop.sh` ends the run's guard; it is the documented exit, so the
   hook can't tell a legitimate finish from an early one. The run log records when it was

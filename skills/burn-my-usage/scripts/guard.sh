@@ -1838,6 +1838,39 @@ check_artifact_data() {
   esac
 }
 
+# --- connector tools the user allowed -------------------------------------------------------
+
+# guard-allow-mcp.txt, one entry per line:
+#   tool              every call of that tool
+#   tool field=value  only calls whose input has exactly that value in that field, such as one
+#                     document's id. Name a field the tool requires.
+# The field may appear once in the whole input, counting nested objects and other spellings
+# (document_id, DOCUMENTID): the guard reads the first match, so with two of them it could be
+# reading a value the tool ignores. A line in any other form allows nothing. Sets scoped=1 when
+# the tool is listed for some values only, so the refusal can say so.
+mcp_allowed() {
+  local list="$home/guard-allow-mcp.txt" line key want re='^([A-Za-z_][A-Za-z0-9_]*)=([^[:space:]]+)$'
+  local input=${input#*\"tool_input\"} whole
+  scoped=0
+  [ -f "$list" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ "$line" = "$tool" ] && return 0
+    [[ $line == "$tool "* ]] || continue
+    scoped=1
+    [[ ${line#"$tool "} =~ $re ]] || continue
+    key=${BASH_REMATCH[1]}
+    want=${BASH_REMATCH[2]}
+    json_str "$key"
+    [ "$REPLY" = "$want" ] || continue
+    whole=$input
+    input=$(printf '%s' "$input" | tr -d '_' | tr '[:upper:]' '[:lower:]')
+    key_once "$(printf '%s' "$key" | tr -d '_' | tr '[:upper:]' '[:lower:]')" && return 0
+    input=$whole
+  done <"$list"
+  return 1
+}
+
 # --- dispatch -----------------------------------------------------------------------------
 
 case "$tool" in
@@ -1849,12 +1882,9 @@ case "$tool" in
   SendMessage | RemoteTrigger | CronCreate | CronDelete | Artifact | ArtifactComments | DesignSync)
     deny "$tool acts outside this machine or schedules more work; a burn run only changes local repos and pushes burn/ branches" ;;
   mcp__*)
-    if [ -f "$home/guard-allow-mcp.txt" ]; then
-      while IFS= read -r p || [ -n "$p" ]; do
-        [ "${p%$'\r'}" = "$tool" ] && exit 0
-      done <"$home/guard-allow-mcp.txt"
-    fi
-    re='(^|_)(send|create|update|delete|remove|merge|push|post|write|publish|trash|archive|label|share|comment|reply|forward|upload|move|rename|edit|insert|set|add|modify|execute|run|invoke|transfer|pay|book|draft|apply|approve|close|cancel|spam|unspam|untrash|respond|batch)(_|$)'
+    mcp_allowed && exit 0
+    [ "$scoped" = 1 ] && deny "guard-allow-mcp.txt allows $tool for named values only, and this call isn't one of them"
+    re='(^|_)(send|create|update|delete|remove|merge|push|post|write|publish|trash|archive|label|share|comment|reply|forward|upload|move|rename|edit|insert|set|add|modify|execute|run|invoke|transfer|pay|book|draft|apply|approve|close|cancel|spam|unspam|untrash|unlabel|unarchive|mark|unmark|copy|request_access|respond|batch)(_|$)'
     [[ ${tool##*__} =~ $re ]] && deny "$tool looks like it changes something outside this machine. Allow it by name in guard-allow-mcp.txt if it is safe"
     ;;
 esac

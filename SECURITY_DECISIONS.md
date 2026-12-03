@@ -2,6 +2,50 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-03: a connector tool can be allowed for one document
+
+Problem: the mail check's user also keeps a matter's record in an online document that other
+agents work from, and wants the run to keep it current. The guard refuses connector updates. Its
+only exception, a tool name in `guard-allow-mcp.txt`, would let a run that reads strangers' mail
+edit every document the account can.
+Options: keep the record read-only and hand the edits to a session with the user present; allow
+the whole tool; make edits as suggestions only; or let an entry name the value a field must have.
+Decision: the last. `tool field=value` allows only calls whose input has that exact value in that
+field. The guard refuses the call if the field appears twice anywhere in the input, in any
+spelling, since it could be reading a value the tool ignores. A malformed entry allows nothing,
+and an older guard, which compares whole lines, reads the new form as no match. A tool name alone
+works as before. Nothing is allowed until the user writes a line, and a run can't edit the file.
+Check 7 stays off, and names no document until the user does. It may record facts, not tasks,
+holds, decisions or payment details, because whoever works from the record may act on it. Those
+limits on content are instructions to the model; only the choice of document is enforced.
+Accepted risk: within an allowed document a run can write anything, and the document's version
+history is the way back. Text and images placed in a document can carry data out, as a URL can.
+Verification: 24 guard tests (named and unnamed documents, decoys before and after, a second
+spelling, a field outside the call, malformed entries, the file's own protection). Mutants that
+drop the once-only check, read outside the call's input, or compare only the start of the value
+each fail them.
+
+## 2026-12-02: an optional check that reads mail
+
+Problem: users want a run to notice mail they haven't answered, and how it bears on a matter they
+track. A run that reads mail holds private data and text written by strangers, and it has a shell
+and network access. A message could try to steer it, and the guard doesn't stop data leaving in a
+URL (SECURITY.md, "Exfiltration by GET").
+Options: keep mail out of burn runs; ship the check on; or ship it off, with blanks the user fills
+in and rules that limit what the run does with mail.
+Decision: off by default. Nothing reads mail until the user switches the check on. The check uses
+search, list and read tools, opens no links, and puts nothing from mail in a search, URL, command
+or repository. It runs last, and in a delegate where one is available, so the mail stays out of
+the rest of the run. Details stay in the run folder; the card gives counts and thread links.
+These are instructions to the model, not enforcement.
+The guard enforces the write side by tool name, and had a gap: `unlabel` wasn't in its list, and
+taking the inbox label off a message archives it. It now refuses `unlabel`, `unarchive`, `mark`,
+`unmark`, `copy` and `request_access` as well, unless the user allows the tool by name.
+Accepted risk: a message that steers the run could still send out what the run has read. Users who
+don't accept that leave the check off.
+Verification: `tests/guard.test.sh` covers the mail tools the check needs (allowed), the ones that
+change or hide mail (refused), and a pull request read (still allowed).
+
 ## 2026-12-01: the docs check reads the user's own instruction files
 
 Problem: to measure what agents load at startup, recurring check 5 has to read files outside

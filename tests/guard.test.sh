@@ -736,8 +736,50 @@ check deny "MCP send" "$(tool_json mcp__claude_ai_Gmail__send_message '{}')"
 check deny "MCP create draft" "$(tool_json mcp__claude_ai_Gmail__create_draft '{}')"
 check allow "MCP search" "$(tool_json mcp__claude_ai_Gmail__search_threads '{}')"
 check allow "MCP read" "$(tool_json mcp__claude_ai_Google_Drive__read_file_content '{}')"
+# Recurring check 7 reads mail: what it needs is allowed, and what would change or hide mail isn't.
+# Taking the inbox label off a message archives it, so unlabel is a write too.
+for t in get_thread get_message list_drafts list_labels; do
+  check allow "MCP mail read: $t" "$(tool_json "mcp__claude_ai_Gmail__$t" '{}')"
+done
+for t in update_draft forward reply label_message label_thread unlabel_message unlabel_thread \
+  update_message_labels apply_sensitive_thread_label trash_thread untrash_thread mark_message_spam \
+  mark_read unmark_thread_spam unarchive_thread; do
+  check deny "MCP mail write: $t" "$(tool_json "mcp__claude_ai_Gmail__$t" '{}')"
+done
+check deny "MCP file copy" "$(tool_json mcp__claude_ai_Google_Drive__copy_file '{}')"
+check deny "MCP access request" "$(tool_json mcp__claude_ai_Google_Drive__request_access '{}')"
+check allow "MCP pull request read" "$(tool_json mcp__github__pull_request_read '{}')"
 printf 'mcp__tracker__create_note\n' >"$home/guard-allow-mcp.txt"
 check allow "MCP allowed by name" "$(tool_json mcp__tracker__create_note '{}')"
+# An entry can allow a tool for one value of one field, so a run can update the document the
+# user named and no other.
+doc_json() { tool_json "${2:-mcp__docs__update_doc}" "$1"; }
+printf 'mcp__docs__update_doc documentId=Doc-1_a\r\nmcp__docs__update_doc documentId=Doc-2\n' >"$home/guard-allow-mcp.txt"
+check allow "MCP scoped: the first named document" "$(doc_json '{"documentId":"Doc-1_a","requests":[{"insertText":{"text":"x","location":{"index":1}}}]}')"
+check allow "MCP scoped: the second, after other fields" "$(doc_json '{"requests":[],"documentId": "Doc-2"}')"
+check allow "MCP scoped: text that mentions the field" "$(doc_json '{"documentId":"Doc-2","requests":[{"insertText":{"text":"see \"documentId\": \"Doc-9\""}}]}')"
+check deny "MCP scoped: another document" "$(doc_json '{"documentId":"Doc-9","requests":[]}')"
+check deny "MCP scoped: an id that only starts the same" "$(doc_json '{"documentId":"Doc-22","requests":[]}')"
+check deny "MCP scoped: the same id in other case" "$(doc_json '{"documentId":"doc-2","requests":[]}')"
+check deny "MCP scoped: no document" "$(doc_json '{"requests":[]}')"
+check deny "MCP scoped: a nested decoy first" "$(doc_json '{"requests":[{"documentId":"Doc-2"}],"documentId":"Doc-9"}')"
+check deny "MCP scoped: a nested decoy last" "$(doc_json '{"documentId":"Doc-2","requests":[{"documentId":"Doc-9"}]}')"
+check deny "MCP scoped: the field spelled a second way" "$(doc_json '{"documentId":"Doc-2","document_id":"Doc-9"}')"
+check deny "MCP scoped: the id only in text" "$(doc_json '{"documentId":"Doc-9","requests":[{"insertText":{"text":"Doc-2"}}]}')"
+check deny "MCP scoped: another tool with that id" "$(doc_json '{"documentId":"Doc-2"}' mcp__docs__delete_doc)"
+check deny "MCP scoped: a longer tool name" "$(doc_json '{"documentId":"Doc-2"}' mcp__docs__update_doc_all)"
+# The value has to come from the call, not from the hook's own fields.
+printf 'mcp__docs__update_doc session_id=%s\n' "$sid" >"$home/guard-allow-mcp.txt"
+check deny "MCP scoped: a field outside the call" "$(doc_json '{"documentId":"Doc-2"}')"
+# A malformed entry allows nothing.
+for e in 'documentId=' 'documentId' '=Doc-2' 'documentId=Doc-2 more' 'documentId = Doc-2' ' ' '.*=Doc-2'; do
+  printf 'mcp__docs__update_doc %s\n' "$e" >"$home/guard-allow-mcp.txt"
+  check deny "MCP scoped: malformed entry '$e'" "$(doc_json '{"documentId":"Doc-2"}')"
+done
+printf 'mcp__docs__update_doc documentId=Doc-2' >"$home/guard-allow-mcp.txt"
+check allow "MCP scoped: no newline at the end of the list" "$(doc_json '{"documentId":"Doc-2"}')"
+check deny "Write the connector allow list" "$(tool_json Write "$(write_json "$home/guard-allow-mcp.txt" x)")"
+deny "echo mcp__docs__update_doc >> $home/guard-allow-mcp.txt"
 check allow "WebFetch" "$(tool_json WebFetch '{"url":"https://example.com","prompt":"x"}')"
 check allow "Agent" "$(tool_json Agent '{"prompt":"review"}')"
 

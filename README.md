@@ -194,7 +194,8 @@ Code carrying on by itself after the limit resets, whichever comes first.
 
 1. **During the week**, jot things in `~/.burn-my-usage/wishlist.md`: "api: add tests for the
    rate limiter", "webapp: CSV export breaks on commas in names". A "done when" helps.
-2. **Friday**, start a run.
+2. **Friday**, start a run. Its final report opens with **Next for you**: the three to five things
+   only you can do, most pressing first, and what you're waiting on.
 3. **Over the weekend or Monday**, open `~/.burn-my-usage/INBOX.md` and tick boxes:
 
    ```markdown
@@ -318,11 +319,16 @@ push destinations are refused. File-tool writes and literal redirects use canoni
 paths containing parent traversal are refused.
 
 recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI
-weekly; a security review of new commits and a docs check every 28 days; all on). The docs check
+weekly; a security review of new commits and a docs check every 28 days; all on). A seventh check
+ships off: it reads your mail, through a connector you already have, for replies you owe or are
+waiting on, and compares it with files for matters you track. It can also update an online record
+you name, if you allow that one document. Read SECURITY_DECISIONS.md before you switch it on. The
+docs check
 measures what agents load at startup and every Markdown file against the budgets in
 docs/DOCS-BUDGET.md with scripts/docs-budget.sh, which is read-only.
 Optional guard-deny.txt adds command patterns; guard-allow-mcp.txt contains exact
-user-reviewed tool names; guard-allow-ssh.txt lists ssh hosts, one per line exactly as typed
+user-reviewed tool names, one per line, and `tool field=value` limits a tool to one value of a
+field it requires (one document's id, say; repeat the line for a second); guard-allow-ssh.txt lists ssh hosts, one per line exactly as typed
 after `ssh`, that a run may reach with session-only options (a remote shell on that host:
 list only hosts whose changes you accept going unreviewed). A run can't edit any of them. statusline-next preserves the previous status-line command.
 usage.json, usage/, active/, run.lock/, owned/, runs/ and guard.log are runtime state. No credential values

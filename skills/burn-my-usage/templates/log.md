@@ -3,6 +3,13 @@
 **Outcome:** <one line>. **Usage:** <weekly % at start> → <at end> (stop line <n>%).
 **Stopped because:** queue empty / usage wrap / usage stop / context / hard stop / by the user.
 
+## Next for you
+
+1. <what> · by <date, or "no date"> · <where> · <card id>
+
+**Waiting on:** <who, for what, next date to check>
+**Not listed:** <n> open cards
+
 ## Branches (merge order)
 
 | Repo | Branch | What it does | Tests | CI | Pushed |
