@@ -735,7 +735,10 @@ rm -r "$home/page-answers"
 # --- the inbox page through the claude-artifacts tools: the same rule, by tool name ----------
 pid=00000000-1111-4222-8333-444444444444
 at() { tool_json "mcp__claude-artifacts__$1" "$2"; }
-atp() { at "$1" "${2//PID/$pid}"; } # JSON in single quotes, PID standing for the page's id
+# JSON in single quotes, PID and PAGE standing for the page's id and URL. Write a call that the
+# guard must allow this way: macOS's bash 3.2 garbles JSON written with escaped quotes inside
+# "$(...)", so such a test was refused there for input no real call sends (0.2.13's public CI).
+atp() { local j=${2//PID/$pid}; at "$1" "${j//PAGE/$page}"; }
 printf 'push_branches: all\n' >"$home/config.md"
 check deny "artifacts: db_list with no inbox page set up" "$(at db_list "{\"slug\":\"$page\",\"collection\":\"items\"}")"
 # Blank keys as the template ships them: the comment is not a value.
@@ -758,11 +761,11 @@ check deny "artifacts: read another artifact" "$(at read_artifact '{"slug":"9999
 check deny "artifacts: db_list on another artifact" "$(at db_list '{"slug":"99999999-1111-4222-8333-444444444444","collection":"items"}')"
 check deny "artifacts: a slug that only starts like the page's id" "$(at db_list "{\"slug\":\"${pid}0\",\"collection\":\"items\"}")"
 check deny "artifacts: no slug" "$(at db_list '{"collection":"items"}')"
-check allow "artifacts: db_write sets an item" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/idea-1212-x\",\"data\":{\"kind\":\"idea\",\"title\":\"x\"}}]}")"
-check allow "artifacts: db_write merges an item" "$(at db_write "{\"slug\":\"$page\",\"ops\":[{\"op\":\"merge\",\"path\":\"items/br-app-page\",\"data\":{\"tip\":\"abc\"},\"ifVersion\":3}]}")"
-check allow "artifacts: db_write updates an item" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"update\",\"path\":\"items/d1\",\"data\":{\"state\":\"done\"},\"ifVersion\":2}]}")"
-check allow "artifacts: db_write deletes an item" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"delete\",\"path\":\"items/d1\",\"ifVersion\":2}]}")"
-check allow "artifacts: db_str_replace on an item" "$(at db_str_replace "{\"slug\":\"$pid\",\"path\":\"items/d1\",\"field\":\"title\",\"old_str\":\"a\",\"new_str\":\"b\"}")"
+check allow "artifacts: db_write sets an item" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/idea-1212-x","data":{"kind":"idea","title":"x"}}]}')"
+check allow "artifacts: db_write merges an item" "$(atp db_write '{"slug":"PAGE","ops":[{"op":"merge","path":"items/br-app-page","data":{"tip":"abc"},"ifVersion":3}]}')"
+check allow "artifacts: db_write updates an item" "$(atp db_write '{"slug":"PID","ops":[{"op":"update","path":"items/d1","data":{"state":"done"},"ifVersion":2}]}')"
+check allow "artifacts: db_write deletes an item" "$(atp db_write '{"slug":"PID","ops":[{"op":"delete","path":"items/d1","ifVersion":2}]}')"
+check allow "artifacts: db_str_replace on an item" "$(atp db_str_replace '{"slug":"PID","path":"items/d1","field":"title","old_str":"a","new_str":"b"}')"
 check deny "artifacts: db_write sets an answer" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"answers/d1\",\"data\":{\"action\":\"merge\"}}]}")"
 check deny "artifacts: db_write deletes an answer" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"delete\",\"path\":\"answers/d1\",\"ifVersion\":1}]}")"
 check deny "artifacts: db_str_replace on an answer" "$(at db_str_replace "{\"slug\":\"$pid\",\"path\":\"answers/d1\",\"field\":\"action\",\"old_str\":\"bin\",\"new_str\":\"merge\"}")"
@@ -772,6 +775,10 @@ check deny "artifacts: db_write an unknown op" "$(at db_write "{\"slug\":\"$pid\
 check deny "artifacts: db_write with no op" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"path\":\"items/d1\",\"data\":{}}]}")"
 check deny "artifacts: db_write a nested path" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1/x\",\"data\":{}}]}")"
 check deny "artifacts: db_write the items collection itself" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items\",\"data\":{}}]}")"
+check deny "artifacts: db_str_replace an empty item id" "$(atp db_str_replace '{"slug":"PID","path":"items/","field":"title","old_str":"a","new_str":"b"}')"
+check deny "artifacts: db_write an item id that starts with a dot" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/.d1","data":{}}]}')"
+check deny "artifacts: db_write an item id that starts with a dash" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/-d1","data":{}}]}')"
+check allow "artifacts: an item id with dots, dashes and underscores" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/_a.b-c_9","data":{}}]}')"
 check deny "artifacts: db_write a path with a space" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1 answers/d1\",\"data\":{}}]}")"
 # A document field named like one of the call's own fields could be read in its place.
 check deny "artifacts: an answer hidden behind a nested path" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"data\":{\"path\":\"items/d1\"},\"path\":\"answers/d1\"}]}")"
@@ -808,7 +815,8 @@ check deny "artifacts: a tool name with another segment" "$(atp x__db_write '{"s
 check deny "artifacts: the underscore spelling of the server" "$(tool_json mcp__claude_artifacts__declare_capabilities "{\"slug\":\"$pid\"}")"
 check allow "artifacts: the underscore spelling reads the page" "$(tool_json mcp__claude_artifacts__db_list "{\"slug\":\"$pid\",\"collection\":\"items\"}")"
 check deny "artifacts: the underscore spelling reads another artifact" "$(tool_json mcp__claude_artifacts__read_artifact '{"slug":"99999999-1111-4222-8333-444444444444"}')"
-check allow "artifacts: the underscore spelling writes an item" "$(tool_json mcp__claude_artifacts__db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1\",\"data\":{}}]}")"
+j='{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{}}]}'
+check allow "artifacts: the underscore spelling writes an item" "$(tool_json mcp__claude_artifacts__db_write "${j//PID/$pid}")"
 # A connector under another name falls to the verb check, which now knows replace, declare,
 # pin and watch.
 check deny "MCP str_replace under another server" "$(tool_json mcp__pages__db_str_replace '{}')"
