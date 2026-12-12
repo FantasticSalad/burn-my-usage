@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Own one linked worktree per item; never switch or stash a user's checkout.
 # start <session> <repo> <slug> | finish <session> <repo> <slug>
+# proof <session> <repo> <slug> [burn/<item branch>] | discard <session> <repo> <slug>
+#   A proof worktree is a throwaway burn/proof-* branch, from the item's branch (or the default
+#   one), for breaking code on purpose to show a new check catches it. The guard refuses any
+#   commit on it and anything that would carry it elsewhere; discard resets and removes it.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-[ "$#" = 4 ] || [ "$#" = 5 ] || { echo "usage: work-item.sh start|finish <session> <repo> <slug>" >&2; exit 2; }
+[ "$#" = 4 ] || [ "$#" = 5 ] || { echo "usage: work-item.sh start|finish|proof|discard <session> <repo> <slug>" >&2; exit 2; }
 mode=$1 sid=$2 repo=$3 slug=$4
 resume_branch=${5:-}
 valid_session "$sid" || exit 2
@@ -72,6 +76,55 @@ name=$(basename "$top")
 case "$name" in *[!A-Za-z0-9._-]*) echo "repository name is not supported" >&2; exit 2 ;; esac
 owner="$BMU_HOME/owned/$owner_key/$name-$slug"
 handoff="$BMU_HOME/handoffs/$name/$owner_key-$slug.md"
+if [ "$mode" = proof ] || [ "$mode" = discard ]; then
+  # ".proof": a slug can't hold a dot, so this record can never be an item's (slug "x-proof").
+  owner="$BMU_HOME/owned/$owner_key/$name-$slug.proof"
+  if [ "$mode" = discard ]; then
+    [ -f "$owner" ] || { echo "this session has no proof worktree for $name/$slug" >&2; exit 2; }
+    IFS= read -r wt <"$owner"
+    [ -f "$wt/.git" ] || { echo "proof worktree missing; record kept for recovery" >&2; exit 2; }
+    branch=$(git -C "$wt" symbolic-ref --short HEAD)
+    case "$branch" in burn/proof-*) ;; *) echo "not a proof branch ($branch); refusing to discard" >&2; exit 2 ;; esac
+    # Only a proof worktree is ever reset: its changes exist to be thrown away.
+    git -C "$wt" reset -q --hard
+    git -C "$wt" clean -qfd
+    git -C "$top" worktree remove "$wt" || { echo "LEFTOVER=$(native_path "$wt")"; echo "proof worktree folder could not be removed; delete it by hand" >&2; }
+    git -C "$top" branch -q -D "$branch"
+    rm -f "$owner"
+    echo "DISCARDED=$branch"
+    exit 0
+  fi
+  [ ! -f "$owner" ] || { IFS= read -r wt <"$owner"; echo "WORKTREE=$(native_path "$wt")"; exit 0; }
+  permitted=0
+  while IFS= read -r root || [ -n "$root" ]; do
+    root=${root%$'\r'}
+    [ -d "$root" ] || continue
+    root=$(native_path "$(cd "$root" && pwd -P)")
+    case "$top/" in "$root/"*) permitted=1 ;; esac
+  done <"$BMU_HOME/roots.txt"
+  [ "$permitted" = 1 ] || { echo "repository is outside configured roots" >&2; exit 2; }
+  base=$resume_branch
+  if [ -n "$base" ]; then
+    [[ $base =~ ^burn/[a-z0-9][a-z0-9/-]*$ ]] || { echo "a proof starts from a burn/ branch or the default one" >&2; exit 2; }
+    case "$base" in burn/proof-*) echo "a proof can't start from another proof" >&2; exit 2 ;; esac
+    git -C "$top" rev-parse -q --verify "refs/heads/$base" >/dev/null || { echo "no local branch $base" >&2; exit 2; }
+  else
+    base=$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD || true)
+    [ -n "$base" ] || for candidate in main master trunk develop; do
+      if git -C "$top" rev-parse --verify "$candidate^{commit}" >/dev/null 2>&1; then base=$candidate; break; fi
+    done
+    [ -n "$base" ] || { echo "default branch is unknown" >&2; exit 2; }
+  fi
+  branch="burn/proof-$(date +%Y-%m-%d)-$slug"
+  wt="$BMU_HOME/worktrees/$owner_key/$name-$slug.proof"
+  mkdir -p "$(dirname "$wt")" "$(dirname "$owner")"
+  [ ! -e "$wt" ] || { echo "target exists; refusing to adopt it" >&2; exit 2; }
+  git -C "$top" worktree add -q --no-track -b "$branch" "$wt" "$base"
+  printf '%s\nproof\n' "$wt" >"$owner"
+  echo "WORKTREE=$(native_path "$wt")"
+  echo "BRANCH=$branch"
+  exit 0
+fi
 if [ "$mode" = start ] || [ "$mode" = resume ]; then
   [ -f "$BMU_HOME/roots.txt" ] || { echo "setup must write roots.txt first" >&2; exit 2; }
   permitted=0

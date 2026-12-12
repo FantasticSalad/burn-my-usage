@@ -556,6 +556,7 @@ check_push() {
     # HEAD (or @) means the current branch.
     case "$dst" in HEAD | @) known_dir "$dir" "git push $a"; dst=$(branch_in "$dir") ;; esac
     case "$dst" in
+      burn/proof-* | refs/heads/burn/proof-*) deny "burn/proof- branches are throwaway and never pushed. Discard it with work-item.sh discard" ;;
       burn/* | refs/heads/burn/*) ;;
       *) deny "git push may only push to burn/ branches, and $a is not one" ;;
     esac
@@ -632,6 +633,14 @@ check_git() {
   set -- ${kept[@]+"${kept[@]}"}
   local args=" $* "
   case "$args" in *" --no-verify "*) deny "--no-verify skips the repository's hooks; never skip them" ;; esac
+  # A burn/proof-* branch (work-item.sh proof) is a throwaway: its edits break code on purpose
+  # to show that a check catches it. Nothing from one goes anywhere else, and it is never
+  # committed to, so no commit of it can be picked up by its hash either.
+  case "$sub" in
+    push | merge | pull | cherry-pick | rebase | revert | am | format-patch)
+      case "$args" in *burn/proof-*) deny "burn/proof- branches are throwaway: nothing is pushed, merged, rebased or picked from one. Discard it with work-item.sh discard" ;; esac
+      ;;
+  esac
 
   case "$sub" in
     push) check_push "$dir" "$@" ;;
@@ -672,6 +681,9 @@ check_git() {
       fi
       case "$args" in *" --abort "* | *" --quit "* | *" --skip "*) return 0 ;; esac
       require_burn_branch "$dir" "git $sub"
+      case "$(branch_in "$dir")" in
+        burn/proof-*) deny "a proof branch is never committed to: change the files, run the checks, then discard it with work-item.sh discard" ;;
+      esac
       if [ "$sub" = commit ]; then
         is_home_repo "$dir" || check_staged_paths "$dir"
         bash "$(dirname "$0")/leak-check.sh" "$dir" >/dev/null 2>&1 ||
@@ -770,6 +782,12 @@ check_git() {
       ;;
     stash)
       case "$args" in *" drop "* | *" clear "*) deny "git stash drop/clear deletes stashed work" ;; esac
+      # Stashes are shared by every worktree of a repo, so one made in a proof worktree could
+      # be popped onto the item's real branch.
+      known_dir "$dir" "git stash"
+      case "$(branch_in "$dir")" in
+        burn/proof-*) deny "nothing is stashed in a proof worktree: its edits are thrown away with work-item.sh discard" ;;
+      esac
       ;;
     branch)
       local destructive=0
@@ -1838,6 +1856,75 @@ check_artifact_data() {
   esac
 }
 
+# --- the inbox page through the claude-artifacts tools --------------------------------------
+
+# Since December 2026 Claude Code also reaches the page through mcp__claude-artifacts__* tools.
+# The rule is the one above: a run reads its own page and writes the page's items one document
+# at a time. Every other tool on that server (publishing, declaring a page's access rules,
+# editing, deleting, comments, pins, watches, uploads, copies) is refused, and so is any call
+# on another artifact. The page is named by `slug`, its URL (inbox_page) or its id
+# (inbox_page_id in config.md). read_file is refused too: given `paths`, it saves the files.
+#
+# None of the allowed tools saves to disk, so an answer read this way can't approve a merge:
+# page_merge_approved reads only what ArtifactData saved. The INBOX.md tick still works.
+#
+# As with ArtifactData, the guard reads the first "slug", "path" or "op" in the input, so a
+# call that names one twice is refused. Reads may name "op" more than once (db_query filters).
+# Keys are matched as written: Claude Code parses the call and serialises it again before the
+# hook sees it, so an escaped key ("slug") arrives spelled out and a repeated key arrives
+# once. check_artifact_data relies on the same.
+#
+# A db_write's ops must be a real list of objects. Sent as text, or with an element that is
+# text, its op and path would sit behind escaped quotes where these checks don't look, with
+# decoys at the top level checked in their place; a server that parses that text would write
+# what the guard never saw. So "ops" must open with [{, and no key named slug, ops, op or path
+# may appear inside a text value, at any depth of escaping. The op and the path are compared
+# with their case, as the server reads them.
+check_artifact_tools() {
+  local name=${tool#mcp__claude?artifacts__} slug page pid
+  local ops_list='"ops"[[:space:]]*:[[:space:]]*\[[[:space:]]*[{]'
+  local escaped_key='\\+"(slug|ops|op|path)\\+"'
+  case "$name" in
+    db_get | db_list | db_query | db_rules_get | get_artifact | read_artifact | list_files | db_write | db_str_replace) ;;
+    *) deny "a burn run doesn't use $name. It reads its inbox page and writes the page's items, and does nothing else on claude.ai" ;;
+  esac
+  key_once slug || deny "this $name call names \"slug\" more than once, so it can't be checked. Inbox items never use a field called slug"
+  json_str slug
+  slug=$REPLY
+  . "$(dirname "$0")/lib.sh"
+  page=$(config_value inbox_page "")
+  pid=$(config_value inbox_page_id "")
+  [ -n "$page" ] || deny "no inbox page is set up (inbox_page in config.md), so a run uses INBOX.md only"
+  if [ -z "$slug" ] || { [ "$slug" != "$page" ] && { [ -z "$pid" ] || [ "$slug" != "$pid" ]; }; }; then
+    deny "a run may only read or write its own inbox page, the inbox_page (or inbox_page_id) in config.md"
+  fi
+  case "$name" in
+    db_write)
+      key_once ops || deny "this db_write names \"ops\" more than once, so it can't be checked. Inbox items never use a field called ops"
+      [[ $input =~ $ops_list ]] || deny "a db_write's ops must be a list holding one write, [{...}], not text"
+      [[ $input =~ $escaped_key ]] &&
+        deny "this db_write quotes slug, ops, op or path inside a text value, which can't be checked. Write those words without double quotes on a card"
+      key_once op || deny "write inbox items one at a time: this db_write names \"op\" more than once. Inbox items never use a field called op"
+      json_str op
+      shopt -u nocasematch
+      case "$REPLY" in
+        set | merge | update | delete) ;;
+        *) deny "a run doesn't use db_write ${REPLY:-with no op}" ;;
+      esac
+      shopt -s nocasematch
+      ;;
+    db_str_replace) ;;
+    *) return 0 ;;
+  esac
+  key_once path || deny "write inbox items one at a time: this $name names \"path\" more than once. Inbox items never use a field called path"
+  json_str path
+  shopt -u nocasematch
+  [[ $REPLY =~ ^items/[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] ||
+    deny "a run writes only the items collection (items/<id>). Answers are the user's taps and are never written, changed or deleted by a run"
+  shopt -s nocasematch
+  return 0
+}
+
 # --- connector tools the user allowed -------------------------------------------------------
 
 # guard-allow-mcp.txt, one entry per line:
@@ -1879,12 +1966,13 @@ case "$tool" in
   AskUserQuestion | ExitPlanMode)
     deny "the user is away. Write the question into INBOX.md as a card with options and a recommendation, then carry on with other work" ;;
   ArtifactData) check_artifact_data ;;
+  mcp__claude-artifacts__* | mcp__claude_artifacts__*) check_artifact_tools ;;
   SendMessage | RemoteTrigger | CronCreate | CronDelete | Artifact | ArtifactComments | DesignSync)
     deny "$tool acts outside this machine or schedules more work; a burn run only changes local repos and pushes burn/ branches" ;;
   mcp__*)
     mcp_allowed && exit 0
     [ "$scoped" = 1 ] && deny "guard-allow-mcp.txt allows $tool for named values only, and this call isn't one of them"
-    re='(^|_)(send|create|update|delete|remove|merge|push|post|write|publish|trash|archive|label|share|comment|reply|forward|upload|move|rename|edit|insert|set|add|modify|execute|run|invoke|transfer|pay|book|draft|apply|approve|close|cancel|spam|unspam|untrash|unlabel|unarchive|mark|unmark|copy|request_access|respond|batch)(_|$)'
+    re='(^|_)(send|create|update|delete|remove|merge|push|post|write|publish|trash|archive|label|share|comment|reply|forward|upload|move|rename|edit|insert|set|add|modify|execute|run|invoke|transfer|pay|book|draft|apply|approve|close|cancel|spam|unspam|untrash|unlabel|unarchive|mark|unmark|copy|request_access|respond|batch|replace|declare|pin|unpin|watch|unwatch)(_|$)'
     [[ ${tool##*__} =~ $re ]] && deny "$tool looks like it changes something outside this machine. Allow it by name in guard-allow-mcp.txt if it is safe"
     ;;
 esac

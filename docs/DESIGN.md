@@ -20,7 +20,7 @@ for its owner's operational integrations; this package is a configurable sibling
 
 ## Components
 
-SKILL.md selects a host adapter and the shared workflow for setup, plan, run, inbox, status
+SKILL.md selects a host adapter and the shared workflow for setup, plan, run, wish, inbox, status
 and stop. worktrees.md documents item
 lifecycle. The scripts use bash 3.2, git and ordinary shell utilities. Optional GitHub
 features use gh; development replay/E2E utilities use Node 18+. Runtime state belongs in

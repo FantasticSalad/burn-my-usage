@@ -731,6 +731,93 @@ exp="$home/page-answers/other"
 answer br-app-page merge app burn/2026-10-08-page "$ptip"
 deny 'git merge --no-ff burn/2026-10-08-page' "$app"
 rm -r "$home/page-answers"
+
+# --- the inbox page through the claude-artifacts tools: the same rule, by tool name ----------
+pid=00000000-1111-4222-8333-444444444444
+at() { tool_json "mcp__claude-artifacts__$1" "$2"; }
+atp() { at "$1" "${2//PID/$pid}"; } # JSON in single quotes, PID standing for the page's id
+printf 'push_branches: all\n' >"$home/config.md"
+check deny "artifacts: db_list with no inbox page set up" "$(at db_list "{\"slug\":\"$page\",\"collection\":\"items\"}")"
+# Blank keys as the template ships them: the comment is not a value.
+printf -- '- push_branches: all\n- inbox_page:          # your private inbox page\n- inbox_page_id:       # that page id\n' >"$home/config.md"
+check deny "artifacts: a slug equal to inbox_page's comment" "$(at db_list '{"slug":"# your private inbox page","collection":"items"}')"
+printf -- '- push_branches: all\n- inbox_page: %s\n- inbox_page_id:       # that page id\n' "$page" >"$home/config.md"
+check deny "artifacts: a slug equal to inbox_page_id's comment" "$(at db_list '{"slug":"# that page id","collection":"items"}')"
+check allow "artifacts: the url still works with inbox_page_id blank" "$(at db_list "{\"slug\":\"$page\",\"collection\":\"items\"}")"
+printf 'push_branches: all\ninbox_page: %s\n' "$page" >"$home/config.md"
+check allow "artifacts: db_list items by the page's url" "$(at db_list "{\"slug\":\"$page\",\"collection\":\"items\"}")"
+check deny "artifacts: the page's id before inbox_page_id is set" "$(at db_list "{\"slug\":\"$pid\",\"collection\":\"items\"}")"
+printf 'push_branches: all\ninbox_page: %s\ninbox_page_id: %s\n' "$page" "$pid" >"$home/config.md"
+check allow "artifacts: db_list answers by the page's id" "$(at db_list "{\"slug\":\"$pid\",\"collection\":\"answers\"}")"
+check allow "artifacts: db_get an answer" "$(at db_get "{\"slug\":\"$pid\",\"path\":\"answers/d1\"}")"
+check allow "artifacts: db_query with two filters" "$(at db_query "{\"slug\":\"$pid\",\"collection\":\"items\",\"where\":[{\"field\":\"kind\",\"op\":\"==\",\"value\":\"idea\"},{\"field\":\"state\",\"op\":\"==\",\"value\":\"open\"}]}")"
+check allow "artifacts: db_rules_get" "$(at db_rules_get "{\"slug\":\"$pid\"}")"
+check allow "artifacts: get_artifact" "$(at get_artifact "{\"slug\":\"$pid\"}")"
+check allow "artifacts: read_artifact" "$(at read_artifact "{\"slug\":\"$pid\"}")"
+check deny "artifacts: read another artifact" "$(at read_artifact '{"slug":"99999999-1111-4222-8333-444444444444"}')"
+check deny "artifacts: db_list on another artifact" "$(at db_list '{"slug":"99999999-1111-4222-8333-444444444444","collection":"items"}')"
+check deny "artifacts: a slug that only starts like the page's id" "$(at db_list "{\"slug\":\"${pid}0\",\"collection\":\"items\"}")"
+check deny "artifacts: no slug" "$(at db_list '{"collection":"items"}')"
+check allow "artifacts: db_write sets an item" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/idea-1212-x\",\"data\":{\"kind\":\"idea\",\"title\":\"x\"}}]}")"
+check allow "artifacts: db_write merges an item" "$(at db_write "{\"slug\":\"$page\",\"ops\":[{\"op\":\"merge\",\"path\":\"items/br-app-page\",\"data\":{\"tip\":\"abc\"},\"ifVersion\":3}]}")"
+check allow "artifacts: db_write updates an item" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"update\",\"path\":\"items/d1\",\"data\":{\"state\":\"done\"},\"ifVersion\":2}]}")"
+check allow "artifacts: db_write deletes an item" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"delete\",\"path\":\"items/d1\",\"ifVersion\":2}]}")"
+check allow "artifacts: db_str_replace on an item" "$(at db_str_replace "{\"slug\":\"$pid\",\"path\":\"items/d1\",\"field\":\"title\",\"old_str\":\"a\",\"new_str\":\"b\"}")"
+check deny "artifacts: db_write sets an answer" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"answers/d1\",\"data\":{\"action\":\"merge\"}}]}")"
+check deny "artifacts: db_write deletes an answer" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"delete\",\"path\":\"answers/d1\",\"ifVersion\":1}]}")"
+check deny "artifacts: db_str_replace on an answer" "$(at db_str_replace "{\"slug\":\"$pid\",\"path\":\"answers/d1\",\"field\":\"action\",\"old_str\":\"bin\",\"new_str\":\"merge\"}")"
+check deny "artifacts: db_write two ops" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1\",\"data\":{}},{\"op\":\"set\",\"path\":\"answers/d1\",\"data\":{}}]}")"
+check deny "artifacts: db_write two ops, the second with no op" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1\",\"data\":{}},{\"path\":\"answers/d1\",\"data\":{}}]}")"
+check deny "artifacts: db_write an unknown op" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"drop\",\"path\":\"items/d1\"}]}")"
+check deny "artifacts: db_write with no op" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"path\":\"items/d1\",\"data\":{}}]}")"
+check deny "artifacts: db_write a nested path" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1/x\",\"data\":{}}]}")"
+check deny "artifacts: db_write the items collection itself" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items\",\"data\":{}}]}")"
+check deny "artifacts: db_write a path with a space" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1 answers/d1\",\"data\":{}}]}")"
+# A document field named like one of the call's own fields could be read in its place.
+check deny "artifacts: an answer hidden behind a nested path" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"data\":{\"path\":\"items/d1\"},\"path\":\"answers/d1\"}]}")"
+check deny "artifacts: a nested op" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1\",\"data\":{\"op\":\"x\"}}]}")"
+check deny "artifacts: another page hidden behind a nested slug" "$(at db_write "{\"ops\":[{\"op\":\"set\",\"path\":\"items/d1\",\"data\":{\"slug\":\"$pid\"}}],\"slug\":\"99999999-1111-4222-8333-444444444444\"}")"
+check deny "artifacts: a path named inside a text value" "$(at db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"data\":{\"title\":\"\\\"path\\\":\\\"items/d1\\\"\"},\"path\":\"answers/d1\"}]}")"
+# Ops sent as text hide their op and path behind escaped quotes, with decoys left outside.
+check deny "artifacts: ops sent as text, with decoys outside" "$(atp db_write '{"slug":"PID","op":"set","path":"items/x","ops":"[{\"op\":\"set\",\"path\":\"answers/d1\",\"data\":{\"action\":\"merge\"}}]"}')"
+check deny "artifacts: ops as a list of text, with decoys outside" "$(atp db_write '{"slug":"PID","op":"set","path":"items/x","ops":["{\"op\":\"set\",\"path\":\"answers/d1\"}"]}')"
+check deny "artifacts: a second op written as text" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{}},"{\"op\":\"set\",\"path\":\"answers/d1\"}"]}')"
+check deny "artifacts: a slug quoted inside a text value" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{"t":"{\"slug\":\"99999999-1111-4222-8333-444444444444\"}"}}]}')"
+check deny "artifacts: a path escaped twice inside a text value" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{"t":"\"{\\\"path\\\":\\\"answers/d1\\\"}\""}}]}')"
+check deny "artifacts: ops named twice" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{"ops":"x"}}]}')"
+check deny "artifacts: ops as an object" "$(atp db_write '{"slug":"PID","ops":{"op":"set","path":"items/d1","data":{}}}')"
+check deny "artifacts: db_write with no ops" "$(atp db_write '{"slug":"PID","op":"set","path":"items/d1"}')"
+check allow "artifacts: an item whose text quotes other words" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{"title":"the \"Merge\" button, and a path with no quotes"}}]}')"
+check allow "artifacts: ops with spaces around the list" "$(atp db_write '{"slug":"PID","ops": [ {"op":"merge","path":"items/d1","data":{}} ]}')"
+# The server reads op and path with their case: ITEMS is another collection, SET no op.
+check deny "artifacts: a path in capitals" "$(atp db_write '{"slug":"PID","ops":[{"op":"set","path":"ITEMS/d1","data":{}}]}')"
+check deny "artifacts: an op in capitals" "$(atp db_write '{"slug":"PID","ops":[{"op":"SET","path":"items/d1","data":{}}]}')"
+check deny "artifacts: db_str_replace on a path in capitals" "$(atp db_str_replace '{"slug":"PID","path":"Items/d1","field":"title","old_str":"a","new_str":"b"}')"
+# Everything else on that server is refused during a run, the page included. read_file saves
+# files to disk when given paths.
+for t in publish_files publish_version edit_version declare_capabilities delete_artifact delete_asset \
+  upload_asset copy_asset copy_file create_from_type pin_artifact unpin_artifact watch unwatch \
+  reply_comment reply_shared_comment resolve_comment read_comments list_artifacts read_shared_artifact \
+  read_file; do
+  check deny "artifacts: $t" "$(at "$t" "{\"slug\":\"$pid\"}")"
+done
+check deny "artifacts: read_file saving files" "$(atp read_file '{"slug":"PID","paths":["index.html"]}')"
+check deny "artifacts: a tool name with another segment" "$(atp x__db_write '{"slug":"PID","ops":[{"op":"set","path":"items/d1","data":{}}]}')"
+# The underscore spelling goes through the same check: the verb check alone would allow the
+# first (no change verb) and refuse the second (write).
+check deny "artifacts: the underscore spelling of the server" "$(tool_json mcp__claude_artifacts__declare_capabilities "{\"slug\":\"$pid\"}")"
+check allow "artifacts: the underscore spelling reads the page" "$(tool_json mcp__claude_artifacts__db_list "{\"slug\":\"$pid\",\"collection\":\"items\"}")"
+check deny "artifacts: the underscore spelling reads another artifact" "$(tool_json mcp__claude_artifacts__read_artifact '{"slug":"99999999-1111-4222-8333-444444444444"}')"
+check allow "artifacts: the underscore spelling writes an item" "$(tool_json mcp__claude_artifacts__db_write "{\"slug\":\"$pid\",\"ops\":[{\"op\":\"set\",\"path\":\"items/d1\",\"data\":{}}]}")"
+# A connector under another name falls to the verb check, which now knows replace, declare,
+# pin and watch.
+check deny "MCP str_replace under another server" "$(tool_json mcp__pages__db_str_replace '{}')"
+check deny "MCP declare under another server" "$(tool_json mcp__pages__declare_capabilities '{}')"
+check deny "MCP pin under another server" "$(tool_json mcp__claude_ai_Artifacts__pin_artifact '{}')"
+check deny "MCP unpin under another server" "$(tool_json mcp__claude_ai_Artifacts__unpin_artifact '{}')"
+check deny "MCP watch under another server" "$(tool_json mcp__claude_ai_Artifacts__watch '{}')"
+check deny "MCP unwatch under another server" "$(tool_json mcp__claude_ai_Artifacts__unwatch '{}')"
+check deny "artifacts: config.md can't be edited to name another page" "$(tool_json Edit "$(edit_json "$home/config.md" "$pid" 99999999-1111-4222-8333-444444444444)")"
 printf 'push_branches: all\n' >"$home/config.md"
 check deny "MCP send" "$(tool_json mcp__claude_ai_Gmail__send_message '{}')"
 check deny "MCP create draft" "$(tool_json mcp__claude_ai_Gmail__create_draft '{}')"
@@ -824,6 +911,24 @@ check "$bs" "missing usage: a backslashed burn-home path is the burn home on Win
 popd >/dev/null
 check deny "missing usage refuses a folder that only starts like the burn home" "$(tool_json Write "$(write_json "$home-other/log.md" x)")"
 mv "$home/saved-usage.json" "$home/usage.json"
+
+# --- proof branches (work-item.sh proof) are throwaway: nothing leaves one --------------------
+g -C "$tmp/code/lib" branch -q burn/proof-2026-10-08-tidy burn/2026-10-08-tidy
+g -C "$tmp/code/lib" worktree add -q "$tmp/code/lib-proof" burn/proof-2026-10-08-tidy
+proof="$tmp/code/lib-proof"
+deny 'git merge burn/proof-2026-10-08-tidy' "$lib"
+deny 'git pull origin burn/proof-2026-10-08-tidy' "$lib"
+deny 'git cherry-pick burn/proof-2026-10-08-tidy' "$lib"
+deny 'git rebase burn/proof-2026-10-08-tidy' "$lib"
+deny 'git push origin burn/proof-2026-10-08-tidy' "$lib"
+deny 'git push origin HEAD' "$proof"
+deny 'git commit -m "broken on purpose"' "$proof"
+deny 'git stash' "$proof"
+deny 'git stash push -m carry' "$proof"
+allow 'git stash list' "$lib"
+allow 'git diff' "$proof"
+allow 'git status --short' "$proof"
+allow 'git commit -m "real work"' "$lib"
 
 # --- run ends ----------------------------------------------------------------------------------
 rm "$home/active/$sid"

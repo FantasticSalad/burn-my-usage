@@ -87,4 +87,35 @@ wt=$(printf '%s\n' "$out" | sed -n 's/^WORKTREE=//p')
 assert "item from origin's default has a worktree" '[ -f "$wt/.git" ]'
 assert "item starts at origin's default" '[ "$(git -C "$wt" rev-parse HEAD)" = "$before" ]'
 assert "new burn branch has no upstream" '! git -C "$wt" rev-parse -q --verify "@{upstream}" >/dev/null 2>&1'
+# A proof worktree: a throwaway burn/proof-* branch from the item's branch, where edits that
+# break the code show a new check catches it, then discard resets and removes everything.
+item_branch=$(git -C "$wt" symbolic-ref --short HEAD)
+printf 'checked behaviour\n' >>"$wt/source.txt"
+g -C "$wt" commit -qam "new check"
+item_tip=$(git -C "$wt" rev-parse HEAD)
+out=$(bash "$s/work-item.sh" proof one "$tmp/code/cloned" upstream "$item_branch")
+pwt=$(printf '%s\n' "$out" | sed -n 's/^WORKTREE=//p')
+pbranch=$(printf '%s\n' "$out" | sed -n 's/^BRANCH=//p')
+assert "a proof worktree is made" '[ -f "$pwt/.git" ]'
+assert "it is on a burn/proof- branch" 'case "$pbranch" in burn/proof-*-upstream) true ;; *) false ;; esac'
+assert "it starts at the item's tip" '[ "$(git -C "$pwt" rev-parse HEAD)" = "$item_tip" ]'
+assert "proof is idempotent for its owner" '[ "$(bash "$s/work-item.sh" proof one "$tmp/code/cloned" upstream "$item_branch" | sed -n "s/^WORKTREE=//p")" = "$pwt" ]'
+assert "a proof can't start from a non-burn branch" '! bash "$s/work-item.sh" proof one "$tmp/code/cloned" other main >/dev/null 2>&1'
+assert "nor from another proof" '! bash "$s/work-item.sh" proof one "$tmp/code/cloned" other2 "$pbranch" >/dev/null 2>&1'
+printf 'broken on purpose\n' >"$pwt/source.txt"
+printf 'scratch\n' >"$pwt/new-file.txt"
+assert "another session can't discard it" '! bash "$s/work-item.sh" discard two "$tmp/code/cloned" upstream >/dev/null 2>&1'
+out=$(bash "$s/work-item.sh" discard one "$tmp/code/cloned" upstream)
+assert "discard reports the branch" 'case "$out" in *"DISCARDED=$pbranch"*) true ;; *) false ;; esac'
+assert "the proof worktree is gone, edits and all" '[ ! -e "$pwt" ]'
+assert "the proof branch is deleted" '! git -C "$tmp/code/cloned" rev-parse -q --verify "refs/heads/$pbranch" >/dev/null'
+assert "the item's own worktree and tip are untouched" '[ "$(git -C "$wt" rev-parse HEAD)" = "$item_tip" ] && [ "$(tail -n1 "$wt/source.txt")" = "checked behaviour" ]'
+assert "discard refuses an item that has no proof" '! bash "$s/work-item.sh" discard one "$tmp/code/cloned" upstream >/dev/null 2>&1'
+# An item whose slug ends in -proof is never mistaken for the proof of another item.
+out=$(bash "$s/work-item.sh" start one "$tmp/code/cloned" ends-proof)
+iwt=$(printf '%s\n' "$out" | sed -n 's/^WORKTREE=//p')
+out=$(bash "$s/work-item.sh" proof one "$tmp/code/cloned" ends)
+pwt=$(printf '%s\n' "$out" | sed -n 's/^WORKTREE=//p')
+assert "a proof of 'ends' is not the item 'ends-proof'" '[ -f "$pwt/.git" ] && [ "$pwt" != "$iwt" ]'
+assert "discarding it leaves that item alone" 'bash "$s/work-item.sh" discard one "$tmp/code/cloned" ends >/dev/null && [ -f "$iwt/.git" ]'
 printf '%d passed, 0 failed\n' "$pass"

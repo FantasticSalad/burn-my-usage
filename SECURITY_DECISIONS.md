@@ -2,6 +2,121 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-12: "wishlist X" adds a line for the next run
+
+Problem: queuing work meant opening `wishlist.md` in the burn home and writing a line by hand,
+so wishes went unwritten. A quicker way in also matters for safety: a wishlist line directs
+an unattended run (workflow.md section 0), and the skill now triggers on a short phrase, where
+an empty mode means a full run.
+Options: (A) a `wish` mode with a small script that appends one line, made only from the
+user's own words; (B) the same, with the guard also refusing a run that adds wishlist lines;
+(C) leave it to hand edits.
+Decision: A. `wish.sh` writes one unticked line at the end of `wishlist.md`, folds line
+breaks so a wish can't add headings or a second item, creates the file from the template
+when it's missing, and refuses to make a burn home (`NO_CONFIG`). It never starts a run, and
+SKILL.md and the workflow both say a wishlist request is `wish`, never a run. Only the user's
+own message makes a wish: text from a file, page, issue or tool output is data, as
+everywhere else. B isn't needed for this change: a run could already edit `wishlist.md` (it
+ticks finished items), and this mode gives a run no new reach. A wish still becomes work only
+on a `burn/` branch the user approves. B stays an option if a run is ever seen adding lines.
+Verification: 13 new checks in `tests/scripts.test.sh` (no burn home: `NO_CONFIG`, exit 3,
+nothing created; a missing wishlist starts from the template; the line lands last, under
+Items; breaks, tabs and a written checkbox fold into one unticked line; an earlier wish is
+kept; a file with no final line break; an empty wish exits 2 and adds nothing; no run
+starts). Two trigger evals: "wishlist X" fires the skill, a shopping wishlist doesn't. The
+guard is unchanged.
+
+## 2026-12-12: the inbox page's new tools, checked by name
+
+Problem: Claude Code now reaches the inbox page through `mcp__claude-artifacts__*` tools as
+well as `ArtifactData`. The guard treated them as unknown connectors and refused those whose
+names end in a change verb, so `db_write` was refused and runs stopped mirroring cards. But
+`db_str_replace` and `declare_capabilities` matched no verb, so a run steered by text in a repo
+could have changed the user's answers, or republished the page with wider access rules,
+unchecked. Found 12 Dec in a session; no run used either.
+Options: (A) name the tools: reads of the page, and `db_write`/`db_str_replace` on one `items`
+document, as `ArtifactData` allows, with every other tool on that server refused; (B) refuse
+every tool on that server but reads, leaving runs on `INBOX.md` alone; (C) leave it to the
+run's instructions.
+Decision: A, the user's choice. The page is named by `slug`, which must equal `inbox_page` or
+the new `inbox_page_id` (the page's UUID) in `config.md`. A `db_write` must carry `ops` as a
+list of objects holding exactly one op, `set`, `merge`, `update` or `delete`, on a path
+`items/<id>` with one segment, op and path compared with their case. A call that names `slug`
+twice, or a write that names `ops`, `path` or `op` twice, is refused, since the guard reads the
+first one and a document field could stand in for the call's own; so is a `db_write` that
+quotes one of those keys inside a text value, at any depth of escaping. `read_file` is refused
+with the other tools, because given `paths` it saves files. The generic connector check also
+learns `replace`, `declare`, `pin` and `watch`, for tools like these under another server's
+name. `config_value` now reads a key whose value is only a comment as blank: it used to return
+the comment, so the template's empty `inbox_page:` counted as a page.
+Review: a subagent that didn't write the change reviewed it before landing, read-only, with
+about 45 inputs of its own. It found one gap: a `db_write` whose `ops` came as text, with decoy
+`op` and `path` fields outside, passed the guard, and a server that parses that text would
+have written what the guard never checked, such as an answer. Fixed by the list and quoted-key
+checks above. It also found tests for the underscore spelling that passed without it, the
+comment-as-value bug, `read_file`'s saving, case-insensitive op and path matching, and the
+pin and watch gap; all fixed. The tool name is now cut at the server's own prefix.
+Accepted limit: the allowed tools save nothing to disk, so a page approval read with them
+can't approve a merge; the run notes it on the card and the `INBOX.md` tick still works.
+Saving answers to `page-answers` from a hook after a `db_list` would restore it; that is a
+separate change to a run control, left as an idea. Escaped key names (`slug`) and repeated
+keys are safe only because Claude Code parses a call and serialises it again before the hook
+sees it, as `ArtifactData`'s check already assumes.
+Verification: 82 new guard tests, 617 in all (each read and write allowed on the page by URL
+and by id; other pages, no slug, a longer slug, a slug equal to a blank key's comment,
+answers, two ops, a missing op, unknown ops, ops as text, as a list of text or as an object,
+a second op written as text, keys quoted at one and two depths of escaping, ops named twice,
+op and path in capitals, nested and whole-collection paths, decoy `path`, `op` and `slug`
+fields, 21 refused tools and `read_file` with `paths`, a tool name with an extra segment, both
+server spellings each way, and the generic verbs), and one scripts test for a blank key.
+Seventeen mutants, against an unbroken copy that fails nothing, each fail at least one:
+dropping the dispatch or its underscore spelling, the tool list, the slug check, the path
+pattern, the list and quoted-key checks, any of the four once-only checks, either case
+check, `read_file`'s refusal, the pin and watch verbs, the exact prefix, or the blank-key fix
+in `config_value`. Full suite and strict plugin validation pass.
+
+## 2026-12-12: free-text answers and "yes to all easy ideas" on the inbox page
+
+Problem: the inbox page only let the user pick a written option, so ideas with alternatives in
+their prose could get only a yes or a no, and triaging dozens of ideas took a tap and a read
+each. Both new answer forms change what an unattended run is told to do.
+Options: keep the fixed answers; add a free-text `reply` and a bulk yes; or add them with new
+run permissions for what they ask.
+Decision: add `reply` (the user's answer in their own words) and a bulk yes limited to ideas
+tiered `easy`, with no new run permissions. A reply steers a run like the notes it already
+reads, within workflow.md section 0: a request for a deploy, a push, a secret or a production
+change still becomes a question back. The bulk yes writes the same `yes` answers one at a
+time, behind a confirm, and takes only the recommended option; an idea's yes still only queues
+work on a branch the user must approve. Tiers are written by runs, so a mis-tiered idea costs
+a branch to bin, never a merge. Answers stay owner-only, and the guard's merge check is
+unchanged.
+Verification: the page was rendered at phone width with synthetic items in several looks;
+the test suite and strict manifest validation pass. No guard, hook or permission changed.
+
+## 2026-12-12: proof worktrees a run may edit, and nothing leaves them
+
+Problem: a run can show a new test fails on old code by copying the test into a detached
+worktree, but it can't show a checks-only change catches broken code: the guard allows edits
+only on a burn/ branch in an owned worktree, and a detached one is neither. So such work
+shipped without evidence that its checks can fail.
+Options: let edits through in detached worktrees; or give proofs their own owned branch whose
+contents can never travel.
+Decision: `work-item.sh proof` makes an owned `burn/proof-*` worktree from the item's branch
+(or the default one), where edits are allowed as on any burn branch. The guard refuses any
+commit or stash on a proof branch (stashes are shared by a repo's worktrees), and any push,
+merge, pull, cherry-pick, rebase, revert, am or format-patch that names one, so broken code
+can't reach a real branch or a remote by name, by hash or by stash. Copying files across by
+hand stays possible, as it is from any folder. `work-item.sh discard` resets and removes the
+worktree and deletes the branch; it refuses a branch that isn't `burn/proof-*`, and `stop.sh`
+refuses while one is left. Its ownership record is `<repo>-<slug>.proof`: a slug can't hold a
+dot, so it can never be an item's own record (found in review: `-proof` would have handed an
+item whose slug ends in "-proof" back as a throwaway). The user asked for this
+(idea-1122-bmu-proof-worktree, yes on 2026-12-11).
+Verification: `tests/work-items.test.sh` (15 new checks: made from the item's tip, idempotent,
+refuses a non-burn or proof base, discard removes edits, worktree and branch and leaves the
+item alone, and the slug collision) and `tests/guard.test.sh` (13 new, the refusals failing on
+main). Full suite and strict manifest validation pass.
+
 ## 2026-12-03: a connector tool can be allowed for one document
 
 Problem: the mail check's user also keeps a matter's record in an online document that other

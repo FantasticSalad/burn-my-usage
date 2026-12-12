@@ -29,12 +29,13 @@ native_path() {
 }
 
 # The first "key: value" line in config.md (a leading "- " is allowed), without any trailing
-# "# comment". Prints the default when the key is missing.
+# "# comment". Prints the default when the key is missing or its value is blank, which
+# includes a line holding only a comment ("inbox_page:   # ..."), as the template ships them.
 config_value() {
   local v=""
   if [ -f "$BMU_HOME/config.md" ]; then
     v=$(sed -n "s/^[[:space:]]*[-*]\{0,1\}[[:space:]]*$1:[[:space:]]*//p" "$BMU_HOME/config.md" |
-      head -n 1 | sed 's/[[:space:]]#.*$//; s/[[:space:]]*$//; s/^`//; s/`$//')
+      head -n 1 | sed 's/^#.*$//; s/[[:space:]]#.*$//; s/[[:space:]]*$//; s/^`//; s/`$//')
   fi
   printf '%s\n' "${v:-${2:-}}"
 }

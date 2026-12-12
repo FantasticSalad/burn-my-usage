@@ -109,7 +109,8 @@ zero paid usage; use provider billing controls for a money boundary.
 
 ## 7. Inbox page (optional, Claude Code only)
 
-Offer it if this session has the `Artifact` and `ArtifactData` tools; otherwise say the inbox
+Offer it if this session has the `Artifact` and `ArtifactData` tools, or the
+`claude-artifacts` tools (`publish_files`, `db_list`, `db_write`, ...); otherwise say the inbox
 is `INBOX.md` and move on. Explain it plainly before asking:
 
 - It is a private page on claude.ai where they answer cards with one tap, from a phone too.
@@ -121,20 +122,26 @@ is `INBOX.md` and move on. Explain it plainly before asking:
 
 If they want it:
 
-1. Publish `<skill>/templates/inbox.html` with the `Artifact` tool, icon `inbox`, and
-   `capabilities` set to
+1. Publish `<skill>/templates/inbox.html` with icon `inbox` and these capabilities:
    `{"db": {"rules": [{"path": "items", "read": "owner", "write": "owner"}, {"path": "answers", "read": "owner", "write": "owner"}]}, "user": {}}`.
+   With the `Artifact` tool, pass them as `capabilities`. With the `claude-artifacts` tools,
+   publish with `publish_files`, then call `read_declaration` for the page's version and
+   `declare_capabilities` with that `base_version` and the same object as `capabilities`.
    Confirm the result says only they can read it.
-2. Check the rules: `ArtifactData` `list` of `items` with `as_level: "admin"` must return
-   nothing.
-3. Show the URL and, with their yes, write it to `inbox_page:` in `config.md`.
+2. Check the rules: a list of `items` as the admin level (`ArtifactData` with
+   `as_level: "admin"`, or `db_list` with `asLevel: "admin"`) must return nothing.
+3. Show the URL and, with their yes, write it to `inbox_page:` in `config.md`. With the
+   `claude-artifacts` tools, also write the page's slug (the UUID `publish_files` returned)
+   to `inbox_page_id:`; those tools read a page only by its id.
 4. Mirror the open cards in `INBOX.md` to the page ([inbox.md](inbox.md), "Publish, with a
    page"). Tell them not to share the page or change its access rules: an answer there
    approves merges on their machine.
 
 To update the page after a plugin update, publish the template again to the same URL,
-leaving `capabilities` out so the rules stay as they are. To stop using it, clear
-`inbox_page:`; runs go back to `INBOX.md` alone.
+leaving `capabilities` out so the rules stay as they are. A page set up before the
+`claude-artifacts` tools has no `inbox_page_id:` yet: `get_artifact` with the page's URL
+gives the id to write there. To stop using it, clear `inbox_page:`; runs go back to
+`INBOX.md` alone.
 
 ## 8. Optional
 
@@ -143,7 +150,7 @@ leaving `capabilities` out so the rules stay as they are. To stop using it, clea
 - **Extra deny patterns:** `guard-deny.txt` in the burn home, one regular expression per line,
   for their own deploy scripts and the like (`deploy\.sh`, `make (release|ship)`).
 - **Wishlist:** show them `wishlist.md`. Jotting things there during the week is what makes
-  the runs useful. Most repo plans are prose rather than `- [ ]` checklists, which a run
+  the runs useful, and saying "wishlist <repo>: <what>" in any session adds a line for them. Most repo plans are prose rather than `- [ ]` checklists, which a run
   can read but often finds held for the user; the wishlist is the reliable way to queue work.
 - **Audit tools:** from the scan, note which ecosystems their repos use (package.json,
   pyproject.toml or requirements.txt, Cargo.toml, go.mod, Gemfile) and check which audit

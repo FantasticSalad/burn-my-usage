@@ -193,7 +193,9 @@ Code carrying on by itself after the limit resets, whichever comes first.
 ## Your week with it
 
 1. **During the week**, jot things in `~/.burn-my-usage/wishlist.md`: "api: add tests for the
-   rate limiter", "webapp: CSV export breaks on commas in names". A "done when" helps.
+   rate limiter", "webapp: CSV export breaks on commas in names". A "done when" helps. Or
+   say "wishlist api: add tests for the rate limiter" in any Claude Code session: the line
+   goes in for you, with a "done when" if you left it out, and nothing else starts.
 2. **Friday**, start a run. Its final report opens with **Next for you**: the three to five things
    only you can do, most pressing first, and what you're waiting on.
 3. **Over the weekend or Monday**, open `~/.burn-my-usage/INBOX.md` and tick boxes:
@@ -219,8 +221,9 @@ burn home, worktree cleanup failed and left folders to delete by hand.
 **Answering from your phone.** In Claude Code, setup can publish an inbox page: a private
 page on claude.ai with the same cards, where each answer is one tap. A run adds and updates
 cards there but can't answer them, and approving a branch approves the exact commit shown.
-It is optional and off by default, because card text is then stored on claude.ai;
-`INBOX.md` stays the record either way. The wishlist is still a local file.
+Ideas wear a tier flag (easy yes, quick call, think first) so you can sort them in
+seconds, and say yes to all the easy ones at once. It is optional and off by default,
+because card text is then stored on claude.ai; `INBOX.md` stays the record either way. The wishlist is still a local file.
 
 ## Commands
 
@@ -232,6 +235,7 @@ It is optional and off by default, because card text is then stored on claude.ai
 | `/burn-my-usage setup` | First-time setup, or fill in what's missing |
 | `/burn-my-usage plan` | Build and show the queue; change nothing |
 | `/burn-my-usage inbox` | Process your answers only |
+| `/burn-my-usage wish <text>` | Add one line to your wishlist, as "wishlist <text>" does; starts nothing |
 | `/burn-my-usage status` | Usage left, open branches, inbox counts |
 | `/burn-my-usage stop` | End the run in this session |
 
@@ -242,7 +246,7 @@ Everything lives in `~/.burn-my-usage` (or `$BURN_MY_USAGE_HOME`):
 | File | Who writes it | What it is |
 |---|---|---|
 | `config.md` | you | roots, usage line, push policy, repo tiers, notes |
-| `wishlist.md` | you | things to do when there's usage to spare |
+| `wishlist.md` | you (by hand or "wishlist X") | things to do when there's usage to spare |
 | `INBOX.md` | both | cards from the run; your ticks and notes |
 | `recurring.md` | both | recurring checks you switch on or off; runs update their dates |
 | `lessons.md` | runs | what your runs learned |

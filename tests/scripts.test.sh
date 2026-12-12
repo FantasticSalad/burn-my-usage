@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the run scripts: usage-tap.sh, usage.sh, start.sh, stop.sh and repo-check.sh.
+# Tests for the run scripts: usage-tap.sh, usage.sh, start.sh, stop.sh, repo-check.sh and wish.sh.
 #   bash tests/scripts.test.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -84,6 +84,9 @@ expect "stop_at read from config.md" "$out" "stop_at=70"
 expect "60% under a 70 line is go" "$out" "verdict=go"
 status_json 66 10 | bash "$s/usage-tap.sh" >/dev/null
 expect "66% under a 70 line is wrap" "$(bash "$s/usage.sh")" "verdict=wrap"
+# A key left blank with only its comment, as the template ships some, reads as the default.
+printf '# Settings\n\n- stop_at:          # blank: the default, 90\n' >"$home/config.md"
+expect "a blank stop_at with a comment is the default" "$(bash "$s/usage.sh")" "stop_at=90"
 rm "$home/config.md"
 
 # Stale data: the status line stopped updating.
@@ -231,6 +234,33 @@ refute "summary skips a repo with nothing open" "$out" "lib: "
 expect "summary explains IDLE" "$out" "IDLE"
 out=$(bash "$s/repo-check.sh" --summary --no-fetch "$code")
 expect "flags work in either order" "$out" "org/app: 1 unmerged branch"
+
+# wish.sh: "wishlist X" adds one line to the wishlist, and does nothing else.
+wh="$tmp/wish home's"
+out=$(BURN_MY_USAGE_HOME="$wh" bash "$s/wish.sh" "api: add tests" 2>&1); rc=$?
+expect "a wish with no burn home says NO_CONFIG" "$out" "NO_CONFIG"
+expect "a wish with no burn home exits 3" "$rc" "3"
+[ -e "$wh" ] && r=created || r=absent
+expect "a wish with no burn home creates nothing" "$r" "absent"
+mkdir -p "$wh"
+printf 'synthetic config\n' >"$wh/config.md"
+out=$(BURN_MY_USAGE_HOME="$wh" bash "$s/wish.sh" "api: add tests for the rate limiter. Done when a test fails on main." 2>&1)
+expect "a wish reports the line" "$out" "ADDED=- [ ] api: add tests for the rate limiter. Done when a test fails on main."
+expect "a missing wishlist starts from the template" "$(head -n 1 "$wh/wishlist.md")" "# Wishlist"
+expect "the wish is the last line, after the Items heading" "$(sed -n '/^## Items/,$p' "$wh/wishlist.md" | tail -n 1)" "- [ ] api: add tests for the rate limiter. Done when a test fails on main."
+out=$(BURN_MY_USAGE_HOME="$wh" bash "$s/wish.sh" "- [x] webapp:  CSV export
+breaks on	commas " 2>&1)
+expect "line breaks, tabs and a written checkbox are tidied into one unticked line" "$(tail -n 1 "$wh/wishlist.md")" "- [ ] webapp: CSV export breaks on commas"
+expect "the first wish is still there, once" "$(grep -c 'Done when a test fails on main' "$wh/wishlist.md")" "1"
+printf '# Wishlist\n\n## Items\n\n- [ ] cli: no newline at the end' >"$wh/wishlist.md"
+BURN_MY_USAGE_HOME="$wh" bash "$s/wish.sh" "cli: --json for list" >/dev/null 2>&1
+expect "a wish after a last line with no line break starts its own line" "$(tail -n 2 "$wh/wishlist.md" | head -n 1)" "- [ ] cli: no newline at the end"
+expect "and is the new last line" "$(tail -n 1 "$wh/wishlist.md")" "- [ ] cli: --json for list"
+out=$(BURN_MY_USAGE_HOME="$wh" bash "$s/wish.sh" "  " 2>&1); rc=$?
+expect "an empty wish exits 2" "$rc" "2"
+expect "an empty wish adds nothing" "$(tail -n 1 "$wh/wishlist.md")" "- [ ] cli: --json for list"
+[ -e "$wh/active" ] || [ -d "$wh/runs" ] && r=started || r=none
+expect "a wish starts no run" "$r" "none"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

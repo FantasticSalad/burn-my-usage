@@ -30,6 +30,12 @@ values at runtime. A clean scan is limited pattern evidence, never proof of no s
 
 Prove tests using an additional throwaway worktree for the old source and the new tests,
 without stashing or replacing the implementation worktree. Remove it normally when clean.
+To show a check catches broken code (checks-only work, or a deliberate mutation), run
+`bash "<scripts>/work-item.sh" proof "<session>" "<repo>" "<slug>" "<item branch>"`: a
+`burn/proof-*` worktree from the item's branch that may be edited but never committed, pushed
+or merged (the guard refuses all three). Break the code there, run the checks, then
+`work-item.sh discard` with the same session, repo and slug resets it, removes it and deletes
+the branch. `stop.sh` refuses while one is left.
 
 Commit on the burn branch, push only when the configured policy permits it, and update the
 inbox card. Write Branch, Owner, State, Checks, Next and Handoff in the task note and final
