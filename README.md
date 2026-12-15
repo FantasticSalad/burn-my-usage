@@ -1,21 +1,37 @@
 # Burn My Usage
 
-A repository automation workflow for spare subscription usage. If your plan has usage left
-that will reset unused, start a run before you log off. It works through your repos while you're
-away and leaves you branches with tests and a short inbox of decisions, which you can review
-in a few minutes and merge or throw away.
+[![Put spare Claude Code usage to work while you’re away. Come back to built branches and new ideas for your next run. A Claude Code run fixes the lap timer and a pit lane shortcut, then suggests racing a ghost of your best lap.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/terminal.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/terminal.png)
 
-The workflow is shared; host adapters supply session identity, tools, guard events and usage
-samples. The published runtime remains Claude Code. This development tree includes an
-experimental Codex package with startup context and native guard wiring; installed hook
-enforcement and unattended continuation are still acceptance gates. See
-[host architecture](docs/HOST-ARCHITECTURE.md) for the boundary.
+[Ideas](#ideas) · [Branch review](#branch-review) · [How a run works](#how-a-run-works) · [Before you install](#costs-are-your-responsibility) · [Install](#install) · [Commands](#commands)
 
-```text
-/burn-my-usage
-```
+Run `/burn-my-usage` in Claude Code before you log off. It works through your repos while you’re away and leaves a tested branch for each fix. You decide what to merge.
 
-## What a run does
+**Before you run it**, [check paid extra usage](#costs-are-your-responsibility). API users pay for every token.
+
+## Ideas
+
+Say you’ve written a racing game. You asked for a fix to the lap timer. Once the queue is empty, Burn spots that you already save every lap. Why not race your fastest one?
+
+[![Three optional inbox ideas for a racing game. Catch a photo finish, race your own ghost or build the perfect lap.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/ideas.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/ideas.png)
+
+Pick **Best lap** and the next run builds it. Ignore the suggestion and it stays an idea.
+
+*Switchback is a fictional game. These mockups show the optional inbox page. You can make the same decisions locally in `INBOX.md`.*
+
+## Branch review
+
+The ghost is ready to try. Three new tests failed on the old code and passed on the branch. Can you actually see the ghost in the tunnel? You might want to try a lap before you merge it.
+
+[![Review the ghost car branch with 84 passing tests and choose Merge, Needs changes, Defer or Bin.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/review.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/review.png)
+
+**Merge** approves the exact commit you reviewed. The next full run checks it again and merges it locally. You handle the push.
+
+## How a run works
+
+[![The first run finishes two fixes and suggests a ghost. You choose Best lap. A second run builds and tests it. You review the commit before a later run merges it locally.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/workflow.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/workflow.png)
+
+<details>
+<summary>How Burn chooses work, checks changes and paces usage</summary>
 
 - **Works out what to do.** In order: answers you gave in the inbox, your wishlist (things
   you jotted down during the week), each repo's own TODO and roadmap docs, issues you've
@@ -33,6 +49,8 @@ enforcement and unattended continuation are still acceptance gates. See
   the week.
 - **Learns.** Each run writes down what went wrong in its own process, and the next run
   reads it.
+
+</details>
 
 ## What it never does
 
@@ -70,9 +88,7 @@ for them.
 
 ## Requirements
 
-These installation and run instructions describe Claude Code. Codex uses the shared workflow
-through an experimental adapter and is not yet a supported unattended runtime. No Codex setup
-or permission changes are required to use the existing Claude installation.
+These instructions cover Claude Code. [Codex support is experimental](#codex-package-experimental).
 
 - Claude Code 2.1.295 or later, signed in with a Pro, Max, Team or Enterprise plan. On an API
   key or a cloud provider every token is billed, so there is no spare usage to burn; setup
@@ -107,27 +123,6 @@ each shown to you first and only with your yes:
 "Skip" is an instruction to the run, not a fence: a run can still read a skipped repo under
 one of your roots. To keep a repo out of reach, list your other repos individually as roots
 rather than their shared parent folder.
-
-### Codex package (experimental)
-
-The source includes a portable Codex manifest and a separate hook definition. Prepare a
-review copy in a new absolute folder, then check its inventory and local dependencies:
-
-```text
-node scripts/codex-package.mjs prepare ABSOLUTE_NEW_FOLDER
-node scripts/codex-package.mjs check ABSOLUTE_NEW_FOLDER
-```
-
-Preparation copies an explicit runtime file list and SHA-256 inventory. It does not install
-the package or edit Codex settings. Manual desktop installation and hook trust are described
-in [Codex installation](docs/CODEX-INSTALL.md). Node 18+ is required; on Windows, configure
-`codex_bash` in the burn home's config or `BMU_BASH` with the installed Git Bash path.
-The native hook bridge derives identity from Codex events. Startup only supplies context;
-it does not start a run. Live quota checks now use the supported local app server; each
-authorization check refreshes instead of reusing a cached allowance. Native unattended
-acceptance remains blocked. A compatibility manifest fixes the hook-discovery mismatch
-found in tested Windows clients; native trust and enforcement still need acceptance. The
-installation guide includes a read-only discovery/trust diagnostic.
 
 ## Running it
 
@@ -192,26 +187,10 @@ Code carrying on by itself after the limit resets, whichever comes first.
 
 ## Your week with it
 
-1. **During the week**, jot things in `~/.burn-my-usage/wishlist.md`: "api: add tests for the
-   rate limiter", "webapp: CSV export breaks on commas in names". A "done when" helps. Or
-   say "wishlist api: add tests for the rate limiter" in any Claude Code session: the line
-   goes in for you, with a "done when" if you left it out, and nothing else starts.
-2. **Friday**, start a run. Its final report opens with **Next for you**: the three to five things
-   only you can do, most pressing first, and what you're waiting on.
-3. **Over the weekend or Monday**, open `~/.burn-my-usage/INBOX.md` and tick boxes:
-
-   ```markdown
-   ### webapp · `burn/2026-10-10-csv-escaping`
-   **What it does.** Quotes CSV fields that contain commas or newlines on export.
-   **Verified.** 4 new tests fail on main and pass here; full suite green.
-   - [x] **Merge**
-   - [ ] Needs changes (say what in the note)
-   - [ ] Bin
-   ```
-
-4. **The next run** merges what you approved (locally), fixes what you sent back, builds what
-   your decisions unblocked, and carries on. `/burn-my-usage inbox` processes your answers
-   without starting a run.
+1. **During the week**, jot a line in `~/.burn-my-usage/wishlist.md` or tell Claude Code “wishlist Switchback: stop the lap timer while the game is paused”.
+2. **Before you log off**, start a run and leave the machine awake. The report opens with **Next for you** so you can see which decisions are holding things up.
+3. **When you’re back**, open `~/.burn-my-usage/INBOX.md` or the optional inbox page. Pick any [ideas](#ideas) you want built and [review the branches](#branch-review) separately.
+4. **The next full run** merges what you approved locally, fixes what you sent back and builds what your decisions unblocked. `/burn-my-usage inbox` processes answers without starting a run.
 
 Keep the burn home in a local folder. It holds each item's live git worktree, a Git bundle of
 every branch (the full history of private repos) and a usage file rewritten on every status
@@ -273,6 +252,35 @@ and diffs cleanly in git. The optional inbox page sits on top of it for one-tap 
 file is still what a run writes first.
 
 ## Development
+
+The workflow is shared; host adapters supply session identity, tools, guard events and usage
+samples. The published runtime remains Claude Code. This development tree includes an
+experimental Codex package with startup context and native guard wiring; installed hook
+enforcement and unattended continuation are still acceptance gates. See
+[host architecture](docs/HOST-ARCHITECTURE.md) for the boundary.
+
+### Codex package (experimental)
+
+The source includes a portable Codex manifest and a separate hook definition. Prepare a
+review copy in a new absolute folder, then check its inventory and local dependencies:
+
+```text
+node scripts/codex-package.mjs prepare ABSOLUTE_NEW_FOLDER
+node scripts/codex-package.mjs check ABSOLUTE_NEW_FOLDER
+```
+
+Preparation copies an explicit runtime file list and SHA-256 inventory. It does not install
+the package or edit Codex settings. Manual desktop installation and hook trust are described
+in [Codex installation](docs/CODEX-INSTALL.md). Node 18+ is required; on Windows, configure
+`codex_bash` in the burn home's config or `BMU_BASH` with the installed Git Bash path.
+The native hook bridge derives identity from Codex events. Startup only supplies context;
+it does not start a run. Live quota checks now use the supported local app server; each
+authorization check refreshes instead of reusing a cached allowance. Native unattended
+acceptance remains blocked. A compatibility manifest fixes the hook-discovery mismatch
+found in tested Windows clients; native trust and enforcement still need acceptance. The
+installation guide includes a read-only discovery/trust diagnostic.
+
+### Tests
 
 ```bash
 bash tests/run-all.sh
