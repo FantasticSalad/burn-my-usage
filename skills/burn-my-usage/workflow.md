@@ -94,8 +94,8 @@ the user to run `/burn-my-usage setup` and stop.
 
 **Hard stops.** End the run (section 7, with a note at the top of the run log) if: a repo's
 history looks rolled back or DIVERGED and you can't tell why, a test suite breaks and you
-can't tell why, you find a live secret in a tracked file (report the file and line, never the
-value), or you see signs of compromise.
+can't tell why, or you see signs of compromise. **A likely live secret stops work in its repo,**
+not the run: report the file and line, never the value, and carry on with the other repos.
 
 ## 1. Start
 

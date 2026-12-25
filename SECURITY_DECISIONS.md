@@ -2,6 +2,45 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-26: the secrets check shows places only
+
+Problem: recurring check 2 told a run to search with `git grep`, or with `trufflehog filesystem`,
+and never to print a value. Both print the value: the first shows the whole matching line. What a
+command prints is in the conversation and its transcript, so a real secret was copied there by the
+check meant to protect it. An outside audit of the skill found it.
+Options: mask the values in the output (a mask that misses part of one leaks it); give the commands
+in full, with their output cut down to the place; or a script that prints places. The second was
+written first. A review showed how a run could go wrong with it: an old report read as this repo's,
+a failed scan taken for a clean one, and a "since last time" range that skipped commits for good.
+Decision: the script. `secret-scan.sh` searches the tracked files with its own patterns and, with
+gitleaks installed, the whole history every time. It prints file, line, kind and commit, and
+`NOT_SCANNED` when either part fails. trufflehog is gone. A run never opens a place it names, so
+more false alarms reach the user; the check has a list for the ones they've cleared.
+Because more matches now count as live, one no longer ends the run: work stops in that repo only.
+Limits: the rule against opening a place is an instruction to the model. A place cleared as
+`file: kind` also hides a later value of that kind in the same file. The patterns miss a password in
+plain prose and anything in a UTF-16 file. Submodules, files outside a sparse checkout, history before a shallow clone, and what
+the repo's own gitleaks settings or .gitattributes hide from gitleaks aren't scanned; the last line
+names each that applies. A user's own copy of `recurring.md` doesn't change with the plugin, so the README says
+which sections to copy over.
+Verification: `tests/secret-scan.test.sh` runs the script on repos with made-up values: each place
+is named, no part of a value shows (a colon in the file's name included), look-alikes and local
+passwords are left out unless a real one is on the same line, a file whose name is a value isn't
+named, and a failed or partial scan says so. gitleaks' report is tested
+from a stand-in in both field orders, and with the real one where it's installed (not in CI).
+
+## 2026-12-26: the mail check no longer updates an online document
+
+Problem: since 2026-12-03 the optional mail check could also bring one online document up to date
+from what it read. Mail is written by strangers, and other people or agents may act on that
+document. The limits on what it could write were instructions, not enforcement.
+Options: keep the step, off by default as it was; or take it out of the check that ships.
+Decision: take it out. The check searches, lists and reads, and leaves its findings in the run
+folder and on one card. `guard-allow-mcp.txt` still takes `tool field=value`, for a check a user
+writes themselves.
+Verification: read through; the check's text asks for no connector write. The guard and its tests
+are unchanged.
+
 ## 2026-12-12: "wishlist X" adds a line for the next run
 
 Problem: queuing work meant opening `wishlist.md` in the burn home and writing a line by hand,
@@ -118,6 +157,8 @@ item alone, and the slug collision) and `tests/guard.test.sh` (13 new, the refus
 main). Full suite and strict manifest validation pass.
 
 ## 2026-12-03: a connector tool can be allowed for one document
+
+(Superseded in part on 2026-12-26: check 7 no longer updates a document. The guard's form stays.)
 
 Problem: the mail check's user also keeps a matter's record in an online document that other
 agents work from, and wants the run to keep it current. The guard refuses connector updates. Its

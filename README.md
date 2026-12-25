@@ -333,9 +333,12 @@ paths containing parent traversal are refused.
 recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI
 weekly; a security review of new commits and a docs check every 28 days; all on). A seventh check
 ships off: it reads your mail, through a connector you already have, for replies you owe or are
-waiting on, and compares it with files for matters you track. It can also update an online record
-you name, if you allow that one document. Read SECURITY_DECISIONS.md before you switch it on. The
-docs check
+waiting on, and compares it with files for matters you track. It changes nothing in your mail or
+online. Read SECURITY_DECISIONS.md before you switch it on. Setup copies recurring.md once, so an
+update to the plugin doesn't change your copy. 0.2.15 rewrote section 2 (secrets), one line of
+section 6 and section 7 (mail): copy them over yours, keeping your **Status**, dates, **Here** and
+section 6's table.
+The docs check
 measures what agents load at startup and every Markdown file against the budgets in
 docs/DOCS-BUDGET.md with scripts/docs-budget.sh, which is read-only.
 Optional guard-deny.txt adds command patterns; guard-allow-mcp.txt contains exact
