@@ -13,6 +13,7 @@ Every run reads this. Edit it freely; a run never changes it (the guard refuses)
 - codex_bash:                   # Windows Codex package: absolute installed Git Bash path; BMU_BASH overrides it
 - inbox_page:                   # your private inbox page on claude.ai, set by /burn-my-usage setup; empty: INBOX.md only
 - inbox_page_id:                # that page's slug (a UUID), for the claude-artifacts tools; set by setup
+- end_of_week: 48               # hours before the weekly reset when jobs marked "end of week" may start
 - ideas: yes                    # finish an emptied queue with a batch of ideas in ideas.md
 - issues: off                   # on: also work open issues with burn_label, by you or trusted authors
 - burn_label: burn-ok

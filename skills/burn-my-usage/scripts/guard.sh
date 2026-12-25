@@ -166,7 +166,7 @@ protected_path() {
     */.gitlab-ci.yml/* | */azure-pipelines.yml/* | */jenkinsfile/* | */bitbucket-pipelines.yml/*) return 0 ;;
   esac
   case "$p" in
-    "$home_n"/config.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
+    "$home_n"/config.md | "$home_n"/jobs.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
   esac
   return 1
 }
@@ -1400,6 +1400,39 @@ check_shell() {
   case "$cmd" in
     *limit-hit*) deny "the limit-hit folder records when the usage limit stopped an until-limit run; a run never changes it" ;;
   esac
+  # The user's own jobs direct every later run, so a run doesn't write them or add one. It records a
+  # finished one with jobs.sh done, which takes the date itself.
+  re='jobs\.sh["'"'"']?[[:space:]]+["'"'"']?add'
+  if [[ $cmd =~ $re ]] || [[ $cmd == *bmu_today* ]]; then
+    deny "only the user adds a job. Put a suggestion in ideas.md, and record a finished job with jobs.sh done"
+  fi
+  if [[ $cmd == *jobs.md* ]]; then
+    # Only the burn home's own file counts, not a repo's jobs.md: item worktrees are under the burn
+    # home too. Every spelling of the home becomes @home@, and the file in it @jobs@. So does a bare
+    # jobs.md when the command runs in the home or changes to it.
+    local c=${cmd//\\//} h=$home_n
+    [[ $h =~ ^([a-z]):/(.*)$ ]] && h="/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+    c=${c//"$home"/@home@}
+    c=${c//"$home_n"/@home@}
+    c=${c//"$h"/@home@}
+    re='[^[:space:]"'"'"'=>(]*[.]burn-my-usage'
+    while [[ $c =~ $re ]]; do c=${c/"${BASH_REMATCH[0]}"/@home@}; done
+    c=${c//@home@\/jobs.md/@jobs@}
+    norm "$cwd"
+    re='(cd|pushd)[[:space:]]+["'"'"']?@home@/?["'"'"']?([[:space:];&|)]|$)'
+    if [ "$REPLY" = "$home_n" ] || [[ $c =~ $re ]]; then
+      re='(^|[[:space:]"'"'"'=>])(\./)?jobs\.md'
+      while [[ $c =~ $re ]]; do c=${c/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}"@jobs@}; done
+    fi
+    if [[ $c == *@jobs@* ]]; then
+      # A redirect into it, or any program that can write, anywhere in the command. `install` is an
+      # ordinary word (npm install), so it counts only as the command itself.
+      re='>[|]?[[:space:]]*["'"'"']?@jobs@|(^|[^a-z0-9_.-])(tee|mv|cp|rm|del|erase|truncate|dd|ln|touch|unlink|shred|set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|rename-item|new-item|python3?|py|node|deno|bun|ruby|perl|php)([.]exe)?([[:space:]]|$)|(^|[;|&(])[[:space:]]*install[[:space:]]|(^|[^a-z0-9_.-])sed[[:space:]][^|;&]*-[a-z]*i'
+      [[ $c =~ $re ]] && deny "jobs.md directs every later run, so only the user changes it. Record a finished job with jobs.sh done, and put a suggestion in ideas.md"
+    fi
+    re='(^|[^a-z0-9_.-])(cp|mv|install|ln|copy-item|move-item)[[:space:]][^;|&]*[[:space:]]["'"'"']?@home@/?["'"'"']?([[:space:];|&)]|$)'
+    [[ $c =~ $re ]] && deny "jobs.md directs every later run, so only the user puts one in the burn home"
+  fi
   case "$cmd" in
     *inbox.md* | *burn-my-usage/active* | *burn-my-usage\\active* | *"$home"/active* | *"$home_n"/active* | *run.lock* | *codex.json* | *guard.log* | *guard-deny.txt* | *guard-allow-mcp.txt* | *guard-allow-ssh.txt* | *roots.txt* | *page-answers*)
       re='>[[:space:]]*["'"'"']?[^[:space:]]*(inbox\.md|/active|\\active|run\.lock|codex\.json|guard\.log|guard-deny\.txt|guard-allow-mcp\.txt|guard-allow-ssh\.txt|roots\.txt|page-answers)'

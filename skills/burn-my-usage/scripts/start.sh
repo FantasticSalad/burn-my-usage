@@ -31,7 +31,7 @@ case "${1:-}" in
 esac
 
 report_files() {
-  for f in config.md INBOX.md wishlist.md recurring.md lessons.md roots.txt usage.json guard.log; do
+  for f in config.md INBOX.md wishlist.md jobs.md recurring.md lessons.md roots.txt usage.json guard.log; do
     if [ -f "$BMU_HOME/$f" ]; then echo "HAS_${f%%.*}=yes"; else echo "HAS_${f%%.*}=no"; fi
   done
 }

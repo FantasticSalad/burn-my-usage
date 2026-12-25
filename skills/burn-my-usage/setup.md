@@ -50,7 +50,7 @@ A different location needs `BURN_MY_USAGE_HOME` available to the host's scripts 
 guard. Follow the host binding, and show and obtain approval for any settings change.
 
 Create the folder, then copy in from `<skill>/templates/`: `config.md`,
-`INBOX.md`, `wishlist.md`, `lessons.md`, and `<skill>/recurring.md`. Don't
+`INBOX.md`, `wishlist.md`, `jobs.md`, `lessons.md`, and `<skill>/recurring.md`. Don't
 overwrite files that exist.
 
 ## 3. Repos
@@ -152,6 +152,9 @@ gives the id to write there. To stop using it, clear `inbox_page:`; runs go back
 - **Wishlist:** show them `wishlist.md`. Jotting things there during the week is what makes
   the runs useful, and saying "wishlist <repo>: <what>" in any session adds a line for them. Most repo plans are prose rather than `- [ ]` checklists, which a run
   can read but often finds held for the user; the wishlist is the reliable way to queue work.
+- **Jobs:** show them `jobs.md`, for work to repeat or big work to hold for the end of the week. Read
+  [job-ideas.md](job-ideas.md), pick the two or three that suit the repos in the scan, and offer to
+  add them (`jobs.sh add`). Add nothing they didn't choose.
 - **Audit tools:** from the scan, note which ecosystems their repos use (package.json,
   pyproject.toml or requirements.txt, Cargo.toml, go.mod, Gemfile) and check which audit
   tools are installed (`npm`, `pip-audit`, `cargo audit`, `govulncheck`, `bundle audit`).

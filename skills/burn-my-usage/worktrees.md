@@ -14,8 +14,8 @@ Use its WORKTREE for all edits, tests and commits. Put the printed absolute path
 in tool commands: the guard runs before shell variables such as $WT or $RUN expand. The helper uses the known remote default,
 or a recognised local default without a remote. It refuses unknown defaults and scope
 outside roots.txt. Repeat the same command to resume the worktree this session owns.
-After a user-approved Needs changes answer, use work-item.sh resume <session> <repo> <slug>
-<branch> for an existing burn branch. Git refuses if it is already checked out elsewhere.
+After a user-approved Needs changes answer, or to carry on one of the user's jobs that was left
+unfinished, use work-item.sh resume <session> <repo> <slug> <branch> for an existing burn branch. Git refuses if it is already checked out elsewhere.
 Repository folder names must be unique across configured roots in this release.
 
 Read the repo's rules before installing dependencies. Keep installs project-local, pinned

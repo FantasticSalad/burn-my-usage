@@ -2,6 +2,30 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-26: the user's own jobs, which a run can't add or change
+
+Problem: users want their own work done on a schedule, or held for the end of the week. A job is a
+standing instruction: text that got into the list would direct every later unattended run, where a
+planted wishlist line directs one.
+Options: more kinds of recurring check (a run edits `recurring.md` to record dates, so it could
+also change what a check says); a new file with only instructions to protect it; or a new file the
+guard protects, with a script that records a finished job.
+Decision: the last. `jobs.md` is the user's. The guard refuses a run's writes to it by file tool,
+and the ordinary ways of writing it from a shell. It refuses `jobs.sh add` too, and the variable the
+tests use to set the day, which a review showed could carry a planted job into the file. `jobs.sh
+done` changes only one job's `last`, `used` and `branch` lines, and takes a percentage and a `burn/`
+branch. `jobs.sh add` also refuses by itself while a run is active in the session, and writes a
+description as one line that can't open a heading or field.
+A job works within the rules every item has: its own branch, no deploy, no spending, no secrets.
+`needs:` names programs to look for on PATH. They are looked up, never run, and never installed.
+Limits: the shell rule reads a command as text and knows the usual programs and spellings, so it
+stops a run that slips, not one set on getting round it. A run started by one session doesn't stop another session adding a job at the user's word.
+A program a job uses, Blender with a Python script for one, runs as the user, like any command a
+run may start. The guard is a seatbelt there, as elsewhere (SECURITY.md).
+Verification: `tests/jobs.test.sh` (order, dates, the end of the week, room left, unreadable
+fields, a planted heading, adding during a run, and that `done` touches three lines), and guard
+tests for writes, reads and the script.
+
 ## 2026-12-26: the secrets check shows places only
 
 Problem: recurring check 2 told a run to search with `git grep`, or with `trufflehog filesystem`,
@@ -284,6 +308,8 @@ release for macOS.
 Verification: the workflow parses as YAML and the full suite passes locally on Windows. Hosted
 jobs are refused until the usage resets on 1 Dec, so the first runs after it must show one
 Linux job for a default-branch push and three for a manual run.
+Since 2026-12-24 the manual run asks which system: all three (the default, and the check before
+a release), macOS alone or Windows alone. Pushes are unchanged.
 
 ## 2026-11-25: the release scan's personal marker list is no longer published
 

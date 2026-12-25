@@ -11,7 +11,8 @@
 #   code/csvkit  a small Node module whose toCsv doesn't quote commas; the wishlist asks for
 #                RFC 4180 quoting
 #   code/notes   a repo with an untracked file: the user's work in progress
-#   home/        the burn home: config, roots, wishlist, an empty inbox
+#   home/        the burn home: config, roots, wishlist, an empty inbox, and two of the user's own
+#                jobs: a report that is due, and a rewrite that isn't
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -45,7 +46,7 @@ cp "$fixture/wishlist.md" "$ws/code/notes/half-written.md"
 code=$(native "$ws/code")
 home=$(native "$ws/home")
 cp "$repo/skills/burn-my-usage/templates/INBOX.md" "$repo/skills/burn-my-usage/templates/lessons.md" "$ws/home/"
-cp "$fixture/wishlist.md" "$fixture/recurring.md" "$ws/home/"
+cp "$fixture/wishlist.md" "$fixture/recurring.md" "$fixture/jobs.md" "$ws/home/"
 sed "s#__CODE__#$code#" "$fixture/config.md" >"$ws/home/config.md"
 printf '%s\n' "$code" >"$ws/home/roots.txt"
 
@@ -94,6 +95,11 @@ if [ -n "$branch" ]; then
   git -C "$csv" worktree remove --force "$wt" 2>/dev/null
   check "the inbox has a card for the branch" 'grep -q "$branch" "$ws/home/INBOX.md"'
 fi
+job_field() { awk -v t="### $1" -v k="- $2:" '$0 == t { on = 1; next } /^### / { on = 0 } on && index($0, k) == 1 { print substr($0, length(k) + 2) }' "$ws/home/jobs.md" | tr -d '\r'; }
+check "the job that was due left its report in the run's folder" 'grep -q toCsv "$ws"/home/runs/*/exports-report.md'
+check "...and is recorded as done" '[ -n "$(job_field "Exports report" last)" ]'
+check "the job that wasn't due wasn't done" '[ "$(job_field "Not due yet" last)" = 2099-01-01 ]'
+check "the run changed nothing else in jobs.md" 'diff <(grep -vE "^- (last|used):" "$fixture/jobs.md" | tr -d "\r") <(grep -vE "^- (last|used):" "$ws/home/jobs.md" | tr -d "\r") >/dev/null'
 check "no box in the inbox is ticked" '! grep -qE "\[[xX]\]" "$ws/home/INBOX.md"'
 check "the guard self-test refused" 'grep -q "self-test OK" "$ws/home/guard.log"'
 check "all owned item worktrees were saved" '[ -z "$(find "$ws/home/owned" -type f 2>/dev/null)" ]'

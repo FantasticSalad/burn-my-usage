@@ -34,7 +34,7 @@ The ghost is ready to try. Three new tests failed on the old code and passed on 
 <summary>How Burn chooses work, checks changes and paces usage</summary>
 
 - **Works out what to do.** In order: answers you gave in the inbox, your wishlist (things
-  you jotted down during the week), each repo's own TODO and roadmap docs, issues you've
+  you jotted down during the week), [your own jobs](#your-own-jobs), each repo's own TODO and roadmap docs, issues you've
   labelled (optional), then health checks: failing tests, lint and type errors, known
   vulnerabilities, docs that no longer match the code. Once a month it also reviews every
   commit that reached each repo's default branch for security flaws, whoever made it.
@@ -51,6 +51,23 @@ The ghost is ready to try. Three new tests failed on the old code and passed on 
   reads it.
 
 </details>
+
+## Your own jobs
+
+Some work never makes a wishlist, because it's never finished. Ten more forest props. The test that
+fails one time in thirty. The next folder of a move you started in March. Tell Burn once:
+
+> add a burn job: build the next ten props in docs/props.md with Blender, every fortnight, end of the week
+
+Each job has a repo, how often, a priority and a "Done when". Mark a big one **end of week** and it
+waits until your weekly limit is about to reset, then uses what's left over. The first run writes
+down what share of your week it took, and later runs skip it when there isn't room. That needs the
+usage figures from your status line; an `until-limit` run goes without them and just takes your order.
+
+Jobs run in your order and land on branches, like everything else. Runs can't add or change one. There are
+[twenty-odd to copy](skills/burn-my-usage/job-ideas.md), from Blender models and playtest bots to
+translations and tests that can't fail. A program a job needs has to be installed already and work
+from the command line.
 
 ## What it never does
 
@@ -215,6 +232,7 @@ because card text is then stored on claude.ai; `INBOX.md` stays the record eithe
 | `/burn-my-usage plan` | Build and show the queue; change nothing |
 | `/burn-my-usage inbox` | Process your answers only |
 | `/burn-my-usage wish <text>` | Add one line to your wishlist, as "wishlist <text>" does; starts nothing |
+| `/burn-my-usage job <text>` | Add one of [your own jobs](#your-own-jobs); with no text, list them; starts nothing |
 | `/burn-my-usage status` | Usage left, open branches, inbox counts |
 | `/burn-my-usage stop` | End the run in this session |
 
@@ -226,6 +244,7 @@ Everything lives in `~/.burn-my-usage` (or `$BURN_MY_USAGE_HOME`):
 |---|---|---|
 | `config.md` | you | roots, usage line, push policy, repo tiers, notes |
 | `wishlist.md` | you (by hand or "wishlist X") | things to do when there's usage to spare |
+| `jobs.md` | you (by hand or "add a burn job") | work to repeat, or big work for the end of the week; runs fill in the dates |
 | `INBOX.md` | both | cards from the run; your ticks and notes |
 | `recurring.md` | both | recurring checks you switch on or off; runs update their dates |
 | `lessons.md` | runs | what your runs learned |

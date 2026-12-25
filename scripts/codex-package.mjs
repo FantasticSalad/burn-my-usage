@@ -13,12 +13,12 @@ const files = [
   'docs/portable-plugin.json', '.codex-plugin/plugin.json', 'hooks/codex.json', 'LICENSE', 'README.md', 'SECURITY.md', 'SECURITY_DECISIONS.md',
   'docs/HOST-ARCHITECTURE.md', 'docs/CODEX-INSTALL.md', 'docs/NATIVE-ACCEPTANCE.md', 'docs/DESIGN.md', 'docs/GUARD-REVIEW.md',
   'docs/EVAL-ACCOUNTING.md', 'docs/guard-replay.md', 'scripts/codex-package.mjs', 'scripts/codex-native-check.mjs', 'scripts/codex-windows-hook.mjs',
-  ...['SKILL.md', 'inbox.md', 'lessons.md', 'recurring.md', 'setup.md', 'workflow.md', 'worktrees.md',
+  ...['SKILL.md', 'inbox.md', 'job-ideas.md', 'lessons.md', 'recurring.md', 'setup.md', 'workflow.md', 'worktrees.md',
     'hosts/claude-code.md', 'hosts/codex.md',
     'scripts/context-codex.mjs', 'scripts/hook-codex.mjs', 'scripts/hook-supervisor.ps1', 'scripts/guard-codex.mjs', 'scripts/guard.sh',
-    'scripts/docs-budget.sh', 'scripts/leak-check.sh', 'scripts/lib.sh', 'scripts/repo-check.sh', 'scripts/secret-scan.sh', 'scripts/start.sh', 'scripts/stop.sh',
+    'scripts/docs-budget.sh', 'scripts/jobs.sh', 'scripts/leak-check.sh', 'scripts/lib.sh', 'scripts/repo-check.sh', 'scripts/secret-scan.sh', 'scripts/start.sh', 'scripts/stop.sh',
     'scripts/usage-codex.mjs', 'scripts/codex-quota-transport.mjs', 'scripts/usage-tap.sh', 'scripts/usage-validate.awk', 'scripts/usage.sh', 'scripts/wish.sh', 'scripts/work-item.sh',
-    'templates/config.md', 'templates/INBOX.md', 'templates/lessons.md', 'templates/log.md', 'templates/wishlist.md']
+    'templates/config.md', 'templates/INBOX.md', 'templates/jobs.md', 'templates/lessons.md', 'templates/log.md', 'templates/wishlist.md']
     .map(f => `skills/burn-my-usage/${f}`)
 ].sort();
 const manifestName = 'SHA256SUMS.json';
