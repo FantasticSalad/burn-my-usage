@@ -80,7 +80,7 @@ Tell Claude Code `wishlist recipe app: search should forgive typos` whenever you
 <a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/heavy-jobs.png">
   <picture>
     <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/heavy-jobs-small.png">
-    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/heavy-jobs.png" alt="Knights assemble a trebuchet. An end-of-week job models ten props in Blender every fortnight, picking up where it left off.">
+    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/heavy-jobs.png" alt="Two knights ready a trebuchet with a stone in its sling. End-of-week job. Model 10 props in Blender. Each week, pick up where you left off.">
   </picture>
 </a>
 </p>
@@ -89,7 +89,7 @@ Hand over the heavy ones when you think of them. A job can repeat or run once. G
 
 ### Your own jobs
 
-> add a burn job: model the next ten props in Blender every fortnight, end of the week
+> add a burn job: model the next ten props in Blender at the end of each week
 
 Start a run near your weekly reset and it picks up the job if there’s room. There are [twenty-odd jobs to copy](skills/burn-my-usage/job-ideas.md).
 
