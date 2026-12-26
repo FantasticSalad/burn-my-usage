@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Own one linked worktree per item; never switch or stash a user's checkout.
-# start <session> <repo> <slug> | finish <session> <repo> <slug>
+# start <session> <repo> <slug> [burn/<base branch>] | finish <session> <repo> <slug>
+#   With a base, the item is stacked: it starts from that burn/ branch's tip instead of the
+#   default branch. The owner record's second line and the handoff keep the base and its commit.
 # proof <session> <repo> <slug> [burn/<item branch>] | discard <session> <repo> <slug>
 #   A proof worktree is a throwaway burn/proof-* branch, from the item's branch (or the default
 #   one), for breaking code on purpose to show a new check catches it. The guard refuses any
@@ -8,9 +10,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-[ "$#" = 4 ] || [ "$#" = 5 ] || { echo "usage: work-item.sh start|finish|proof|discard <session> <repo> <slug>" >&2; exit 2; }
+[ "$#" = 4 ] || [ "$#" = 5 ] || { echo "usage: work-item.sh start|finish|proof|discard <session> <repo> <slug> [burn/<branch>]" >&2; exit 2; }
 mode=$1 sid=$2 repo=$3 slug=$4
-resume_branch=${5:-}
+resume_branch=${5:-} # resume: the branch; start and proof: the base
 valid_session "$sid" || exit 2
 valid_host || { echo "invalid BMU_HOST" >&2; exit 2; }
 case "$slug" in "" | *[!a-z0-9-]* | -* | *-) echo "invalid item slug" >&2; exit 2 ;; esac
@@ -76,6 +78,82 @@ name=$(basename "$top")
 case "$name" in *[!A-Za-z0-9._-]*) echo "repository name is not supported" >&2; exit 2 ;; esac
 owner="$BMU_HOME/owned/$owner_key/$name-$slug"
 handoff="$BMU_HOME/handoffs/$name/$owner_key-$slug.md"
+# The base of a stacked item, from its owner record: sets stack_base and stack_sha, or "".
+read_stack() {
+  local key="" rest=""
+  stack_base="" stack_sha=""
+  { IFS= read -r _ && read -r key stack_base stack_sha rest; } <"$owner" || true
+  [ "$key" = base ] || { stack_base=""; stack_sha=""; }
+}
+# An idea-* item is an idea the run builds before the user has said yes to it (workflow.md section 6).
+# build_ideas in config.md is how many may wait for them at once, in all repositories together. Counted
+# here from the branches themselves, so no run has to be trusted to count. One that is merged is no
+# longer waiting, unless it is still checked out: a branch just made has nothing of its own yet either.
+# Where they can't be counted none is built: beside a folder that is gone (a drive not plugged in) or a
+# repository git can't read, or in a repository this looks past.
+idea_room() {
+  local cap waiting="" n=0 root r refs ref trees common reached=0 seen="|" nl=$'\n'
+  cap=$(config_value build_ideas 0)
+  case "$cap" in *[!0-9]*) echo "build_ideas in config.md is $cap, not a number, so no idea is built without the user's yes" >&2; exit 2 ;; esac
+  # The same folders as repo-check.sh. .git can be a file: a linked worktree, or a repository kept
+  # elsewhere. The one behind it is counted once. git before 2.23 can't say in for-each-ref which branch
+  # is checked out, so that comes from the list of worktrees.
+  while IFS= read -r root || [ -n "$root" ]; do
+    # A line as the guard reads it: no comment, no spaces around it (a carriage return is one), ~ written out.
+    root=${root%%#*}
+    root=${root#"${root%%[![:space:]]*}"}
+    root=${root%"${root##*[![:space:]]}"}
+    case "$root" in "~"/*) root=$HOME/${root#"~/"} ;; esac
+    [ -n "$root" ] || continue
+    case "$root" in /* | [A-Za-z]:[\\/]*) [ -d "$root" ] || uncounted "$root" ;; *) uncounted "$root" ;; esac
+    for r in "$root" "$root"/* "$root"/*/*; do
+      [ -e "$r/.git" ] || continue
+      [ ! "$r" -ef "$top" ] || reached=1
+      r=$(native_path "$r")
+      refs=$(git -C "$r" for-each-ref --format='%(refname)' 'refs/heads/burn/????-??-??-idea-*' 2>/dev/null) || uncounted "$r"
+      [ -n "$refs" ] || continue
+      common=$(cd "$r" && cd "$(git rev-parse --git-common-dir)" && pwd -P) || uncounted "$r"
+      case "$seen" in *"|$common|"*) continue ;; esac
+      seen="$seen$common|"
+      trees=$(git -C "$r" worktree list --porcelain 2>/dev/null) || uncounted "$r"
+      while IFS= read -r ref; do
+        case "$nl$trees$nl" in
+          *"${nl}branch $ref$nl"*) ;;
+          *) ! in_default "$r" "${ref#refs/heads/}" || continue ;;
+        esac
+        n=$((n + 1))
+        waiting="$waiting$nl  ${r##*/} ${ref#refs/heads/}"
+      done <<<"$refs"
+    done
+  done <"$BMU_HOME/roots.txt"
+  [ "$reached" = 1 ] || {
+    echo "$top is more than two folders below the ones in roots.txt, or in a hidden one, where the run's own ideas aren't counted. Build none there" >&2
+    exit 2
+  }
+  [ "$n" -lt "$cap" ] || {
+    echo "build_ideas in config.md allows $cap of the run's own ideas to wait for the user at once, and $n do. Build no more of them. One the user squash-merged counts until its branch is deleted: if one of these is, say so in the report.$waiting" >&2
+    exit 2
+  }
+}
+uncounted() { # a repository or a line of roots.txt
+  echo "$1 isn't there or can't be read, so the ideas waiting in it can't be counted and none is built. Say so in the report: the user can repair it, or take it out of roots.txt" >&2
+  exit 2
+}
+# Is a branch in the default one, origin's or the local one? An approved merge stays local until the user
+# pushes it.
+in_default() { # repo, branch
+  local def b
+  def=$(git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD || true)
+  if [ -z "$def" ]; then
+    for b in main master trunk develop; do
+      if git -C "$1" rev-parse -q --verify "refs/heads/$b^{commit}" >/dev/null || git -C "$1" rev-parse -q --verify "refs/remotes/origin/$b^{commit}" >/dev/null; then def=origin/$b; break; fi
+    done
+  fi
+  for b in "refs/remotes/$def" "refs/heads/${def#origin/}"; do
+    ! git -C "$1" merge-base --is-ancestor "refs/heads/$2" "$b" 2>/dev/null || return 0
+  done
+  return 1
+}
 if [ "$mode" = proof ] || [ "$mode" = discard ]; then
   # ".proof": a slug can't hold a dot, so this record can never be an item's (slug "x-proof").
   owner="$BMU_HOME/owned/$owner_key/$name-$slug.proof"
@@ -138,9 +216,16 @@ if [ "$mode" = start ] || [ "$mode" = resume ]; then
   if [ -f "$owner" ]; then
     IFS= read -r wt <"$owner"
     [ -f "$wt/.git" ] || { echo "owned worktree missing; preserve record for recovery" >&2; exit 2; }
+    read_stack
+    if [ "$mode" = start ] && [ -n "$resume_branch" ] && [ "$resume_branch" != "$stack_base" ]; then
+      echo "this item already started from ${stack_base:-the default branch}, not $resume_branch; use another slug" >&2
+      exit 2
+    fi
     echo "WORKTREE=$(native_path "$wt")"
+    [ -z "$stack_base" ] || echo "STACKED_ON=$stack_base"
     exit 0
   fi
+  case "$mode:$slug" in start:idea-*) idea_room ;; esac
   # A recovered owner may save existing work at any quota level, but creating
   # or adopting a worktree starts new work and requires a fresh go verdict.
   usage=$(bash "$here/usage.sh") || { echo "quota check failed; no item started" >&2; exit 2; }
@@ -158,6 +243,28 @@ if [ "$mode" = start ] || [ "$mode" = resume ]; then
     [[ $resume_branch =~ ^burn/[a-z0-9][a-z0-9/-]*$ ]] || exit 2
     branch=$resume_branch
   fi
+  stack_base="" stack_sha="" from=$def
+  if [ "$mode" = start ] && [ -n "$resume_branch" ]; then
+    # Only a burn/ branch in this repository: anything else could carry the user's or another
+    # tool's unreviewed work into a branch that says it came from the default.
+    stack_base=$resume_branch
+    [[ $stack_base =~ ^burn/[a-z0-9][a-z0-9/-]*$ ]] || { echo "an item can only stack on a burn/ branch" >&2; exit 2; }
+    case "$stack_base" in burn/proof-*) echo "an item can't stack on a proof branch" >&2; exit 2 ;; esac
+    stack_sha=$(git -C "$top" rev-parse -q --verify "refs/heads/$stack_base^{commit}") || { echo "no local branch $stack_base in $name" >&2; exit 2; }
+    if git -C "$top" merge-base --is-ancestor "$stack_sha" "$def"; then
+      echo "$stack_base is already in $def; start the item without a base" >&2
+      exit 2
+    fi
+    from=$stack_sha
+  elif [ "$mode" = resume ]; then
+    # A resumed item stays stacked: an earlier handoff for this branch names its base.
+    # Handoffs are edited by hand, so a line in any other shape is ignored.
+    stacked_re='^(burn/[a-z0-9][a-z0-9/-]*) at ([0-9a-f]{40,64})$'
+    while IFS= read -r note; do
+      line=$(sed -n 's/^Stacked on: //p' "$note" | tail -n 1)
+      if [[ $line =~ $stacked_re ]]; then stack_base=${BASH_REMATCH[1]} stack_sha=${BASH_REMATCH[2]}; fi
+    done < <(grep -rlxF "Branch: $branch" "$BMU_HOME/handoffs/$name" 2>/dev/null || true)
+  fi
   wt="$BMU_HOME/worktrees/$owner_key/$name-$slug"
   mkdir -p "$(dirname "$wt")" "$(dirname "$owner")" "$(dirname "$handoff")"
   [ ! -e "$wt" ] || { echo "target exists; refusing to adopt it" >&2; exit 2; }
@@ -166,12 +273,15 @@ if [ "$mode" = start ] || [ "$mode" = resume ]; then
   else
     # No upstream: from origin/main, git would otherwise track it, and a bare git push from the
     # worktree would aim at the default branch. Pushes always name the burn branch.
-    git -C "$top" worktree add --no-track -b "$branch" "$wt" "$def"
+    git -C "$top" worktree add --no-track -b "$branch" "$wt" "$from"
   fi
   printf '%s\n' "$wt" >"$owner"
+  [ -z "$stack_base" ] || printf 'base %s %s\n' "$stack_base" "$stack_sha" >>"$owner"
   printf '# %s\n\nBranch: %s\nHost: %s\nOwner: %s\nState: started\nChecks: pending\nNext: implement and verify\n' "$name/$slug" "$branch" "$BMU_HOST" "$sid" >"$handoff"
+  [ -z "$stack_base" ] || printf 'Stacked on: %s at %s\n' "$stack_base" "$stack_sha" >>"$handoff"
   echo "WORKTREE=$(native_path "$wt")"
   echo "BRANCH=$branch"
+  [ -z "$stack_base" ] || echo "STACKED_ON=$stack_base"
 elif [ "$mode" = finish ]; then
   [ -f "$owner" ] || { echo "this session does not own the worktree" >&2; exit 2; }
   IFS= read -r wt <"$owner"
@@ -180,9 +290,11 @@ elif [ "$mode" = finish ]; then
   branch=$(git -C "$wt" symbolic-ref --short HEAD)
   case "$branch" in burn/*) ;; *) echo "owned worktree changed branch; refusing cleanup" >&2; exit 2 ;; esac
   sha=$(git -C "$wt" rev-parse HEAD)
+  read_stack
   mkdir -p "$BMU_HOME/backups"
   bundle="$BMU_HOME/backups/$name-${branch#burn/}-$sha.bundle"
-  # Back up even a pushed branch: local-only policies need verifiable recovery.
+  # Back up even a pushed branch: local-only policies need verifiable recovery. The bundle holds
+  # the branch's whole history, so a stacked item's restores without its base branch.
   git -C "$wt" bundle create "$bundle" "$branch"
   git -C "$wt" bundle verify "$bundle" >/dev/null
   # Persist recovery evidence before removing anything. A failed handoff write must
@@ -195,7 +307,23 @@ elif [ "$mode" = finish ]; then
   rm -f "$owner"
   echo "SAVED=$sha"
   echo "BACKUP=$(native_path "$bundle")"
-  if ! git -C "$top" worktree remove "$wt"; then
+  if [ -n "$stack_base" ]; then
+    echo "STACKED_ON=$stack_base"
+    # Saving never waits on the base, but the cards must say when it changed under this item.
+    moved=""
+    if ! now_sha=$(git -C "$top" rev-parse -q --verify "refs/heads/$stack_base^{commit}"); then
+      moved="$stack_base no longer exists"
+    elif ! git -C "$top" merge-base --is-ancestor "$now_sha" "$sha"; then
+      moved="$stack_base has commits this branch doesn't"
+    fi
+    if [ -n "$moved" ]; then
+      printf 'Base moved: %s\n' "$moved" >>"$handoff" || true
+      echo "BASE_MOVED=$moved"
+    fi
+  fi
+  # Git for Windows stops at 260 characters unless told otherwise, and an ignored node_modules
+  # often goes past it. This one command only: git still refuses a worktree with work in it.
+  if ! git -C "$top" -c core.longpaths=true worktree remove "$wt"; then
     # Never force it. The folder is the user's to delete once nothing holds it.
     printf 'Leftover: %s (worktree removal failed; delete the folder by hand)\n' "$(native_path "$wt")" >>"$handoff" || true
     echo "LEFTOVER=$(native_path "$wt")"

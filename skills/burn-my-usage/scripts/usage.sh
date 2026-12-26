@@ -35,6 +35,20 @@ if [ "$BMU_HOST" = codex ]; then
   BURN_MY_USAGE_HOME=$(native_path "$BMU_HOME") exec node "$(native_path "$(cd "$(dirname "$0")" && pwd)")/usage-codex.mjs" check "${1:-}" "${2:-}"
 fi
 
+# In a BURN THE WEEK run the watcher writes the figures (week.sh): a moment after the first reply, and
+# again when a window resets or the computer wakes. So an unknown there may pass in a few seconds. Give
+# it five by the clock: the guard asks too, and its hook has 15 on however slow a machine.
+if week_run && [ -z "${BMU_WEEK_ASKED:-}" ]; then
+  SECONDS=0
+  while :; do
+    out=$(BMU_WEEK_ASKED=1 bash "$0" "$@")
+    case "$out" in *verdict=unknown*) [ "$SECONDS" -lt 5 ] || break ;; *) break ;; esac
+    sleep 1
+  done
+  printf '%s\n' "$out"
+  exit 0
+fi
+
 # An until-limit run has no stop line and needs no usage data: Claude Code's own limit ends
 # it, and until-limit.sh records when. Then it's stop, so the run saves its work and finishes.
 if until_limit_run; then
@@ -47,6 +61,23 @@ if until_limit_run; then
     echo "reason=until-limit run: no stop line; it carries on until Claude Code's usage limit stops it"
   fi
   exit 0
+fi
+
+# BURN THE WEEK: the watcher writes down why the run is over (the user stopped it, or the week
+# reset). It's wrap whatever the figures say, so what the item in hand still needs can be saved.
+if week_run && [ -s "$BMU_HOME/week/over" ]; then
+  echo 'week=on'
+  echo 'verdict=wrap'
+  echo "reason=BURN THE WEEK is over: $(sed -n 1p "$BMU_HOME/week/over"). Finish the item in hand, then finish the run"
+  exit 0
+fi
+if week_run; then
+  beat=$(sed -n 1p "$BMU_HOME/week/beat" 2>/dev/null)
+  if [ $(($(date +%s) - ${beat:-0})) -gt 600 ]; then
+    echo 'verdict=unknown'
+    echo 'reason=the BURN THE WEEK watcher has stopped, so nothing is checking what this run spends'
+    exit 0
+  fi
 fi
 
 stop_at=$(config_value stop_at 90)

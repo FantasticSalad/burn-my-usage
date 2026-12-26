@@ -8,13 +8,17 @@ Every run reads this. Edit it freely; a run never changes it (the guard refuses)
 - stop_at: 90                   # stop at this % of the weekly limit, your own use included
 - default_mode: run             # run, or until-limit: no stop line, Claude Code's limit ends it (extra usage off)
 - push_branches: never        # private (only to private GitHub repos), all, or never
+- land_script:                  # full path of your own script that lands a branch and pushes it; empty: approved merges stay local
 - max_open_branches: 3          # per repo: no new branch while this many await your answer
 - require_guard: yes            # yes: if the guard isn't running, a run only writes briefs
 - codex_bash:                   # Windows Codex package: absolute installed Git Bash path; BMU_BASH overrides it
 - inbox_page:                   # your private inbox page on claude.ai, set by /burn-my-usage setup; empty: INBOX.md only
 - inbox_page_id:                # that page's slug (a UUID), for the claude-artifacts tools; set by setup
+- open_inbox: no                # yes: open that page in your browser when you start a run or ask for your inbox, if cards wait
+- notify: no                    # yes: one notification when a run ends, saying how many cards wait for you
 - end_of_week: 48               # hours before the weekly reset when jobs marked "end of week" may start
 - ideas: yes                    # finish an emptied queue with a batch of ideas in ideas.md
+- build_ideas: 0                # then build small ones before you say yes; at most this many wait for your review at once; 0: none
 - issues: off                   # on: also work open issues with burn_label, by you or trusted authors
 - burn_label: burn-ok
 - trusted_issue_authors:        # GitHub logins besides your own, comma-separated

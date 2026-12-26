@@ -49,6 +49,7 @@ check 'malformed optional window unknown' '[[ $out == *verdict=unknown* ]]'
 printf '{"pro\\u0076ider":"codex","captured_at":%s,"rate_limits":{"seven_day":{"used_percentage":10,"resets_at":%s}}}\n' "$now" "$((now+3600))" >"$BURN_MY_USAGE_HOME/usage.json"
 out=$(bash "$s/usage.sh")
 check 'escaped provider key is refused' '[[ $out == *verdict=unknown* ]]'
+now=$(date +%s)   # read again: on a busy machine the cases above can take over 30 seconds
 printf '{"captured_at":%s,"rate_limits":{"seven_day":{"used_percentage":10,"resets_at":%s}}}\n' "$((now+30))" "$((now+3600))" >"$BURN_MY_USAGE_HOME/usage.json"
 out=$(bash "$s/usage.sh")
 check 'future capture is unknown' '[[ $out == *verdict=unknown* ]]'

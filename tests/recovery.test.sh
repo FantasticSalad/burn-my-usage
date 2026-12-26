@@ -74,6 +74,31 @@ check "the run then stops normally" '[[ $out == *STOPPED* ]]'
 check "the guard marker is gone" '[ ! -e "$home/active/sess-a" ]'
 rm -rf "$wt"
 
+# --- file names past Windows' 260 characters don't leave the folder behind -------------------
+# What an ignored node_modules holds. Elsewhere there is no such limit, and these pass anyway.
+printf 'deps/\n' >>"$repo/.git/info/exclude"
+deep() { # folder: makes a file far enough below it that its whole path is over 260 characters
+  local d=$1 part=dependency-with-a-long-folder-name-0123456789
+  while [ "${#d}" -le 260 ]; do d="$d/$part"; done
+  mkdir -p "$d" && printf 'x\n' >"$d/index.js" && long="$d/index.js"
+}
+new_home long
+bash "$s/start.sh" sess-long >/dev/null
+make_item sess-long deep
+deep "$wt/deps"
+check "the fixture's path is over 260 characters" '[ -f "$long" ] && [ "${#long}" -gt 260 ]'
+out=$(bash "$s/work-item.sh" finish sess-long "$repo" deep 2>&1); rc=$?
+check "finish removes a worktree with long file names" '[ "$rc" = 0 ] && [ ! -e "$wt" ]'
+check "and reports nothing left over" '[[ $out == *SAVED=* && $out != *LEFTOVER=* ]] && ! grep -q "^Leftover: " "$home/handoffs/app/sess-long-deep.md"'
+check "the setting isn't left on in the repository" '! git -C "$repo" config --get core.longpaths >/dev/null'
+# A file git doesn't ignore is work: however long its name, the folder stays and is reported.
+make_item sess-long keep
+deep "$wt/unsaved"
+out=$(bash "$s/work-item.sh" finish sess-long "$repo" keep 2>&1); rc=$?
+check "an uncommitted file with a long name is never deleted" '[ -f "$long" ]'
+check "and finish refuses or reports the folder" '[ "$rc" != 0 ] || [[ $out == *LEFTOVER=* ]]'
+rm -rf "$wt"
+
 # --- stop can release a record left by an older version ------------------------------------
 # Older versions exited before releasing the record, leaving a folder git no longer knows.
 new_home b

@@ -42,6 +42,18 @@ try {
   assert.equal(invoke('functions.apply_patch', {patch:add(dotInbox).replace('+hello','+- [x] Merge')}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Update File: a.txt\n*** Move to: ${dotInbox}\n@@\n-old\n+new\n*** End Patch\n`}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Update File: ${dotInbox}\n*** Move to: a.txt\n@@\n-old\n+new\n*** End Patch\n`}), 'deny');
+  // A run adds and rewrites cards, but no patch may move an answer to another card, box or commit.
+  writeFileSync(join(home, 'INBOX.md'), '# Burn inbox\r\n\r\n### app - `burn/x`\r\n<!-- tip: 1234567 -->\r\nText.\r\n- [x] Merge\r\n- [ ] Bin\r\n\r\n### app - `burn/y`\r\n<!-- tip: 89abcde -->\r\nMore.\r\n- [ ] Merge\r\n- [ ] Bin\r\n');
+  const inbox = body => invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Update File: ${join(home, 'INBOX.md')}\n${body}*** End Patch\n`});
+  assert.equal(inbox('@@\n <!-- tip: 89abcde -->\n-More.\n+More, and a new card.\n+\n+### app - `burn/z`\n+- [ ] Merge\n'), 'no-decision');
+  assert.equal(inbox('@@\n-Text.\n+Other text.\n@@\n-<!-- tip: 89abcde -->\n+<!-- tip: fedcba9 -->\n'), 'no-decision');
+  assert.equal(inbox('@@\n-<!-- tip: 1234567 -->\n+<!-- tip: 89abcde -->\n'), 'deny');
+  assert.equal(inbox('@@\n-### app - `burn/x`\n+### app - `burn/y`\n'), 'deny');
+  assert.equal(inbox('@@\n-No such line.\n+Text.\n'), 'deny');
+  assert.equal(inbox('@@\n - [ ] Bin\n+Text.\n'), 'deny'); // two places
+  assert.equal(inbox('@@\n+Text.\n'), 'deny');
+  rmSync(join(home, 'INBOX.md'));
+  assert.equal(invoke('functions.apply_patch', {patch:add(join(home, 'INBOX.md'))}), 'no-decision');
   assert.equal(invoke('functions.apply_patch', {patch:'*** Begin Patch\n*** Unknown File: a\n*** End Patch\n'}), 'deny');
   assert.equal(invoke('functions.write_stdin', {session_id:1,chars:'git push'}), 'deny');
   assert.equal(invoke('mcp__service__sync_state', {}), 'deny');
@@ -57,7 +69,24 @@ try {
   assert.equal(invoke('functions.exec_command', {cmd:'rm ./config.md',workdir:home}), 'deny');
   assert.equal(invoke('functions.exec_command', {cmd:`rmdir "${home}/run.lock"`}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:add('a.txt')}, {session_id:'other'}), 'deny');
+  // Commands go through the same guard.sh, so land_script holds here as well (land-script.test.sh).
+  const git = (...a) => { const r = spawnSync('git', ['-c','user.name=t','-c','user.email=t@example.com',...a], {encoding:'utf8'}); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const app = join(code, 'app'), wt = join(code, 'wt', 'app').replaceAll('\\', '/'), land = join(tmp, 'land.sh').replaceAll('\\', '/');
+  const origin = join(tmp, 'origin.git').replaceAll('\\', '/');
+  git('-c','init.defaultBranch=main','init','-q','--bare',origin);
+  git('-c','init.defaultBranch=main','init','-q',app); git('-C',app,'commit','-q','--allow-empty','-m','init');
+  git('-C',app,'remote','add','origin',origin); git('-C',app,'push','-q','origin','main');
+  git('-C',app,'worktree','add','-q','-b','burn/x',wt); git('-C',wt,'commit','-q','--allow-empty','-m','work');
+  writeFileSync(join(home, 'config.md'), `land_script: ${land}\n`);
+  // What start.sh writes in the marker for each repository when a run may land branches.
+  const mark = spawnSync(env.BMU_BASH || 'bash', ['-c', '. "$1/lib.sh" && repo_mark "$2"', '_', fileURLToPath(new URL('../skills/burn-my-usage/scripts', import.meta.url)).replaceAll('\\', '/'), app.replaceAll('\\', '/')], {encoding:'utf8',env});
+  assert.equal(mark.status, 0, mark.stderr);
+  writeFileSync(join(home, 'active', 'codex', 's1'), `active\nrepo ${mark.stdout}`);
+  assert.equal(invoke('functions.exec_command', {cmd:`bash "${land}" land "${wt}"`}), 'deny');
+  assert.equal(invoke('functions.exec_command', {cmd:`bash "${land}" finish "${wt}"`}), 'deny');
+  writeFileSync(join(home, 'INBOX.md'), `### app - \`burn/x\`\n<!-- tip: ${git('-C',wt,'rev-parse','--short','HEAD')} -->\n- [x] Merge\n`);
+  assert.equal(invoke('functions.exec_command', {cmd:`bash "${land}" finish "${wt}"`}), 'no-decision');
   writeFileSync(mode, 'error');
   assert.equal(invoke('functions.apply_patch', {patch:add('a.txt')}), 'deny');
-  console.log('guard-host: 40 synthetic checks passed');
+  console.log('guard-host: 51 synthetic checks passed');
 } finally { rmSync(tmp, {recursive:true,force:true}); }

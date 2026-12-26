@@ -45,6 +45,34 @@ the third read, and reported 3 turns. So the CLI cap counts tool-use rounds, and
 number counts the prompt plus each tool result, as the documented distinction says. The plugin
 eval runner's own `turns` field wasn't part of this probe.
 
+### The eval runner's turns field
+
+`turns` in `aggregate-result.json` carries the same count as `num_turns` on the final result
+line of the run's trace: the prompt plus one for each tool result. `maxTurns` caps tool-use
+rounds. So a run whose rounds hold several parallel calls can report more turns than
+`maxTurns`, with no error, without having gone past the cap.
+
+One run on 2026-12-24 shows it: Claude Code 2.1.353, Haiku, one synthetic case with
+`max_turns: 2` and only the Glob tool, asked to make three Glob calls in one message and then
+reply with one word. It ran with `--ablation none --runs 1 --keep-temp`, which keeps the trace
+that `tracePath` names.
+
+| Where | Value |
+|---|---|
+| `maxTurns` in the aggregate | 2 |
+| Trace: model messages (distinct ids) | 2 |
+| Trace: tool-use rounds | 1 |
+| Trace: tool results | 3 |
+| Trace: `num_turns` on the result line (`success`) | 4 |
+| `turns` in the aggregate | 4 |
+| `error` in the aggregate | null |
+
+`turns` is therefore neither rounds (1) nor model messages (2). The runner's code wasn't read:
+that it copies `num_turns` is inferred from the two values agreeing, here in one run. The trace
+also writes one assistant line per content block, four in this run, so this run alone doesn't
+separate that count from prompt plus tool results; the upstream issue above is the source for
+the latter. Judge budget exhaustion by the `error` field, never by `turns` against `maxTurns`.
+
 ## Checking a result
 
 Run the native eval with --no-publish and explicit output/report paths outside the repo,

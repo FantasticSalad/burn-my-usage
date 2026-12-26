@@ -9,6 +9,8 @@
 #        neither flag.
 #   bash start.sh --run <session id>
 #        a run with usage checks and the stop line, whatever default_mode says.
+#   On Claude Code a run with usage checks (either form without until-limit) is refused, with
+#   nothing started, when usage.json is missing, stale or unusable (NO_USAGE, exit 3).
 #   bash start.sh --paths      print the paths and what exists; change nothing (plan, status)
 set -eu
 . "$(dirname "$0")/lib.sh"
@@ -98,6 +100,24 @@ if [ "$has_root" = 0 ]; then
   exit 3
 fi
 
+# The guard holds a run to what the user approved by the landing script's name and path, so a setting
+# that isn't one leaves the real script unguarded, and one that names a program such as bash refuses
+# everything, stop.sh included.
+land=$(land_script_value)
+if [ -n "$land" ]; then
+  f=$land
+  case "$f" in "~"/*) f=$HOME/${f#"~/"} ;; esac
+  case "$f" in */../* | *\\..\\*) f="" ;; /* | [A-Za-z]:[\\/]*) ;; *) f="" ;; esac
+  if [ -z "$f" ] || [ ! -f "$f" ] || [ "$(LC_ALL=C head -c 2 "$f" 2>/dev/null | tr -d '\0')" != '#!' ]; then
+    echo "BURN_HOME=$(native_path "$BMU_HOME")"
+    report_files
+    echo "BAD_LAND_SCRIPT: nothing was started. land_script in config.md is: $land"
+    echo "It has to be the full path of a script that is there and starts with #!, with no quotes around"
+    echo "it, or be left empty. Tell the user to correct it."
+    exit 3
+  fi
+fi
+
 # The user's default for a run started with neither flag. Only they set it: a run can't edit
 # config.md (the guard refuses). Anything it can't use means a run with usage checks, the
 # cautious choice.
@@ -161,6 +181,35 @@ if [ -n "$existing" ]; then
   echo "OTHER_RUN_ACTIVE= $(basename "$existing")"
   exit 4
 fi
+# A run with usage checks can't work without a current figure: usage.sh says unknown, and the
+# run would stop at its first check with a marker and a run folder left to clear up. Say so now
+# instead; the exit trap gives the claim back. Codex reads its quota live, not from usage.json.
+if [ "$until_limit" = 0 ] && [ "$BMU_HOST" = claude-code ]; then
+  usage=$(bash "$(dirname "$0")/usage.sh") || usage='verdict=unknown'
+  # In a BURN THE WEEK run they can take a little longer than usage.sh waits for them.
+  tries=0
+  while week_run && [ "$tries" -lt 4 ] && [[ $usage == *verdict=unknown* ]]; do
+    tries=$((tries + 1))
+    usage=$(bash "$(dirname "$0")/usage.sh") || usage='verdict=unknown'
+  done
+  case "$usage" in
+    *verdict=unknown*)
+      echo "BURN_HOME=$(native_path "$BMU_HOME")"
+      report_files
+      echo "NO_USAGE: nothing was started. This run needs your current usage, and there is none it can use:"
+      echo "  $(printf '%s\n' "$usage" | sed -n 's/^reason=//p')"
+      case "$usage" in
+        *reason=stop_at*) echo "Tell the user to correct stop_at in config.md, then start the run again." ;;
+        *)
+          echo "Tell the user to open a terminal claude session and send one message, which refreshes"
+          echo "usage.json, then start the run again. The VS Code panel doesn't refresh it."
+          ;;
+      esac
+      [ -z "$mode_note" ] || echo "$mode_note"
+      exit 3
+      ;;
+  esac
+fi
 markers=$(marker_dir)
 mkdir -p "$markers" "$BMU_HOME/runs"
 # Answers saved from the inbox page by an earlier run are stale: the user may have changed or
@@ -181,6 +230,32 @@ for sid in $ids; do
   printf 'started %s\nrun %s\n' "$(local_time)" "$stamp" >"$markers/$sid"
   [ "$until_limit" = 0 ] || echo 'mode until-limit' >>"$markers/$sid"
 done
+# What each repository's git settings are now, for the guard to compare before one is landed on
+# (repo_mark in lib.sh). The marker is the run's record of itself, and the run can't write to it. Eight at a
+# time: forty repositories took ten seconds one by one on Windows.
+# The bracket in front of the case pattern is for macOS: bash 3.2 takes a closing one by itself for the end
+# of the substitution, and then can't read this script at all. A comment in there can end it too.
+if [ -n "$land" ]; then
+  marks=$({
+    n=0
+    while IFS= read -r r || [ -n "$r" ]; do
+      r=${r%%#*}
+      r=${r%$'\r'}
+      r=${r#"${r%%[![:space:]]*}"}
+      r=${r%"${r##*[![:space:]]}"}
+      case "$r" in ("~"/*) r=$HOME/${r#"~/"} ;; esac
+      [ -d "$r" ] || continue
+      for f in "$r" "$r"/* "$r"/*/*; do
+        [ -e "$f/.git" ] || continue
+        repo_mark "$f" &
+        n=$((n + 1))
+        [ $((n % 8)) != 0 ] || wait
+      done
+    done <"$BMU_HOME/roots.txt"
+    wait
+  } | sort -u | sed 's/^/repo /')
+  for sid in $ids; do printf '%s\n' "$marks" >>"$markers/$sid"; done
+fi
 claimed=0
 # BURN IT ALL typed in this session before the run started counts if it was within the hour;
 # an older arm is dropped, so it can't carry into a much later run.
@@ -207,7 +282,12 @@ esac
 report_version
 echo "LOCAL_TIME=$(local_time)"
 report_files
+[ -z "$land" ] || echo "LAND_SCRIPT=$land"
 [ "$burn_all" = 0 ] || echo "BURN_IT_ALL=on: the user typed BURN IT ALL; this run's stop line is 100%."
+if week_run; then
+  echo "WEEK=on: a BURN THE WEEK run. The watcher starts another after this one only if you leave a"
+  echo "file called more in RUN_DIR, which says there is still work (workflow section 6)."
+fi
 if [ "$until_limit" = 1 ]; then
   echo "UNTIL_LIMIT=on: no stop line and no usage checks. The run works until Claude Code's usage"
   echo "limit stops it, then wraps up on the next turn. Extra usage must be off (claude.ai Settings >"

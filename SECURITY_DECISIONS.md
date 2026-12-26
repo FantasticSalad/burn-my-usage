@@ -2,6 +2,151 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-26: BURN THE WEEK, a watcher that starts sessions by itself
+
+Problem: users asked to use every session until the weekly limit, restarted when one drops. That needs
+something outside Claude Code that starts unattended sessions, which could spend money, never stop, or
+be started by something other than the user.
+Options: an entry in the system's scheduler (survives a restart, but stays behind if anything goes
+wrong, and takes three different forms); a session that starts others (gone when that session is); or a
+process of its own that ends by itself.
+Decision: the last. `BURN THE WEEK` brings a warning, and only `YES BURN THE WEEK` in the same session
+within ten minutes starts `week.sh`. A UserPromptSubmit hook reads both, so Claude can't start it by
+saying the user agreed. Both are refused while any run is active. The guard also refuses the ordinary
+ways a run could type the phrase into another session, run the hook, stop the watcher or write its folder.
+**Money.** Each session reports the limits, their resets and whether paid extra usage is on, with its
+first reply. The watcher ends the session if paid usage is on or in use, if the session pays by API key,
+or if the figures haven't come a minute after that reply. So it needs extra usage off, where other modes
+only ask for that.
+**Ending.** The weekly limit used up or reset, a run that leaves no word of more work, three sessions in
+a row that end within ten minutes, a hundred sessions, or the user. A run told to wrap up has an hour. If the
+weekly limit cuts one off, it gets a session after the reset for that, two at most, with the same hour each.
+If the watcher is killed, a second process ends its session within seconds, and the run's own usage check
+stops trusting the figures. Nothing is installed, so nothing is left after a restart.
+**With the other options.** No page opens in the user's browser from the watcher's runs, since nobody is
+there. With `notify: yes` only the last run of a week sends a notification. Ideas a run may still build are
+no reason for another run. With a `land_script` these runs land and push what the user approved, like any
+run, and the warning says so.
+**Cover.** The same guard and auto mode as any run, one run at a time under the same lock. A
+session without the plugin, which is the guard, or without auto mode is ended. The watcher carries on
+only its own cut-off run, never one of the user's. It keeps the usage figures and its own log, and nothing
+a session said.
+Limits: the first reply comes before the check, and paid usage switched on in the middle of a session is
+seen at the next change in the figures, so a little could be billed. On Windows a command the session had
+running when it was ended may finish by itself. A program that already runs as the user could type the phrases into a session
+of its own, but it could also start sessions without them. A person has less chance to notice something
+odd in days of unattended work, so everything still waits on a branch for review.
+Verification: `tests/week*.test.sh` play Claude Code with a stand-in: the phrase, dropped sessions, a killed watcher, both limits, the week's reset, each money case, stopping, and
+what a run can't do. `tests/e2e/week.sh` does it with real sessions and kills one. An independent review
+found that a killed watcher left its session going, that a Git Bash setting kept any session from being
+ended on Windows, and that the wrap-up had no end; its second pass, that a session was known by its command
+line, which macOS cuts short, and is now known by when it started. A third found that a session could only be
+ended while the file with its process id was there: with the folder deleted, or the whole burn home, it worked on
+with no guard. The watcher and its second process now remember the process. It also found that a session whose output
+couldn't be read was never checked (it is ended after ten minutes), that after a restart a run could be taken for the
+watcher's still, and that a run could have the phrase typed later through `ScheduleWakeup`. Each is fixed, with a
+test. Reaching a real limit hasn't been tried.
+
+## 2026-12-26: a run may build a few of its own ideas before the user says yes
+
+Problem: a run that had done everything asked wrote ideas and stopped, with usage left, and the user said yes to
+nearly all of them later. But building without being asked is how an unattended tool fills an inbox nobody
+reads, or spends a week's usage on things nobody wanted; and an idea can start from text a run has read,
+which others may have written.
+Options: ideas on paper only, as before; build as many as usage allows; or build a few, counted by a script.
+Decision: the last, by the user. `build_ideas` in `config.md` is how many such branches may wait for the user at
+once, in all repositories together. `work-item.sh start` counts them from the branches and refuses one more,
+so the limit holds however long a run goes on, and however little the user reads. Setup asks, and recommends 3; the template says 0. A
+config without the line counts as 0, so nothing changes for anyone until they set it, and a run can't
+change it. They don't use up `max_open_branches`, and aren't built where a repo has reached it.
+Only `easy` and `quick` ideas qualify. What touches money, logins, security, public wording or anything
+live still needs a yes, as does an idea that a file, an issue, a page or a tool's output asked for. Every one is on a
+branch, says on its card that nobody asked for it, and merges only on the user's approval.
+Limits: which ideas qualify, where they came from and the `idea-` name that is counted are instructions to
+the model. The guard sees an ordinary item, with all the rules every item has. A branch the user
+squash-merged counts until it is deleted.
+Verification: `tests/work-items.test.sh`: no line, a bad value, the limit across repositories, a branch with
+no commit yet, a finished one, one merged and one binned. A review found that repositories whose `.git` is a
+file weren't counted, and that one merged only locally still was; both have a test. Another found that where git
+failed, a folder in `roots.txt` was gone, or a repository lay deeper than the count looks, ideas waited uncounted.
+Now none is built while one of the folders or repositories can't be read, and none in one the count doesn't reach. Two items started at the
+same moment could still both take the last place; a run starts them one after another.
+
+## 2026-12-26: where PowerShell ends a word, and which command it belongs to
+
+Problem: PowerShell ends a word at the quote or bracket that closes it, if that also opened it. So
+`& "git"push origin main` runs `git push`, while the guard read one word, `"git"push`, knew no such
+command and let it through. Every version up to 0.2.16 has this. It was found by comparing what
+PowerShell passed on with what the guard had read, for random commands. An independent review of the
+first fix compared it with PowerShell's own parser and found more of the same, nearly all of it in every
+version. A word also ends in front of `(`, and behind an index, a property, a method call and a quoted
+value that follows `>`, a comma or `-Name:`. `@{ }` or `{ }` as an argument ended the command, so in
+`irm <url> -Headers @{ } -Method Post` nothing looked at the method. Behind `--%` PowerShell reads
+nothing itself, and `@'` inside a word opens no here-string. Comparing again while fixing those showed
+whole commands the guard never looked at: the values in `@{ }`, and what follows `in` in a `foreach`, a
+`param( )`, the `while ( )` of a `do`, `throw`, `exit`, `break <label>`, `x>&`, or `-Name` and a backtick
+at a line's end. It also showed file names it didn't check, such as `Get-Content ".env"-Raw`.
+Options: refuse a word against a closing quote or bracket (it is ordinary in expressions, such as
+`"{0}"-f $x`); add a rule for each case; or read words as PowerShell does.
+Decision: the last. The splitter keeps track of what kind of word it is reading, which is what decides
+where PowerShell ends it, and knows a statement's braces from an argument's. The parts of a list count as
+words of their own. A program gets `a, b` like that, and `a,b` as one word, so there the guard sees more
+words than the program, not fewer. Names of secret files are looked for
+in the words too, and an `iex` with nothing but the pipe to run is refused however it ends (`| iex; ls`
+wasn't). Where the guard can't read a command as PowerShell does, it refuses it and says how to
+write it: `--%`; brackets that don't pair up; a here-string, a line-ending backtick, or a `#` in an
+expression, that stands against a word; a quote in a `${ }` name or straight behind `:name`; a backtick or
+`${ }` inside a parameter; a word that starts with `@$( )` or `@${ }`; an escaped or doubled quote in a
+`$( )` inside a string, which PowerShell takes for a plain one; and `` `u{67} `` for a `g`. `irm` and `iwr`
+are no longer read for curl's options: `-TimeoutSec` was taken for `-T`, and `-Method Get` for no GET, and
+behind `@{ }` that now would have refused ordinary calls. Their own short forms that send something, `-F`,
+`-I` and `-CM`, are refused instead. A list after `-Method` is refused too: PowerShell joins its parts into one
+method, so `Get,Delete` is a DELETE. Reading the parts as words of their own had let that through, on this
+branch only; a last review found it. Bash text is read as before.
+Limits: a command named by an expression, `& ("git") push`, or by a variable still can't be read
+(SECURITY.md). A `>` inside a word is part of the word to PowerShell (`git status>x`) and a redirection to
+the guard, which then sees one word more. Windows PowerShell 5.1 differs from 7 over `"a"?.b` and `$x=5`
+as arguments, and there too the guard sees more words, not fewer. What `guard-deny.txt` and most rules
+about text piped into a shell match is the text, not its words. The tests pass with gawk, mawk and macOS's awk.
+Verification: `tests/guard-ps-words.test.sh`, 169 checks; 95 fail on the guard before this and 72 on the first fix. 66
+deliberate breaks, at least one for each part, each fail a check. 18,359 generated texts were given to
+PowerShell's parsers, which run nothing. Of the 10,501 that are valid in 7.7, 2,617 hid a word or a
+command from 0.2.16, 2,354 from the first fix, and 1 now; of the 9,985 valid in 5.1, 2,491, 2,241 and 3.
+Those left hide nothing: a dot handed to a script block, and words such as `$x=`. 15,020 texts read as Bash
+give the same words as before. 172 ordinary PowerShell commands and 74 Bash ones get the same answers
+as from 0.2.16.
+
+## 2026-12-26: setup recommends the inbox page, and a run may open it or send one notification
+
+Problem: runs act on the user's answers, and a repo with three unanswered branches gets no new ones.
+Setup offered the inbox page near its end as optional, didn't say how to find it again, and nothing
+told the user that cards were waiting. The owner's own page works because it is pinned in the sidebar.
+Options: leave it to the README; have a run send reminders between runs (it would need a schedule and
+more reach than a run has); or put the inbox in front of the user at the moments the plugin already has:
+setup, the start of a run and its report, plus one notification if they want it.
+Decision: the last. Setup now recommends the page, still explains first that card text is stored on
+claude.ai, and still asks. Pinning changes only the user's own sidebar, and setup asks before that
+too. The page's access rules and the guard's rules for it are unchanged, and a run still can't pin,
+publish or share. `notify: yes` in `config.md`, which a run can't change, allows one notification
+after the run has stopped: counts, minutes and the page's link, never a repo name or card text,
+because a phone's lock screen shows it. Without that line there is none. The guard now refuses
+`PushNotification` while a run is active; before, it let one through whatever the config said.
+A run also reads the answers once more when its queue empties, so an approval or a Bin given while
+it works can be acted on in the same run. Merges keep the same checks: the exact commit, and page
+answers read in the last 15 minutes. A Bin follows the usual steps, with the tip written on the card
+first.
+`open_inbox: yes` lets the page open in the user's browser as they start a run or ask for their inbox
+(`inbox` mode), if cards wait. It goes through `open-inbox.sh`, which takes no address from its
+caller: only `inbox_page` from `config.md`, only a plain `https://claude.ai/` address, at most once in
+six hours, and not over ssh. No line, or any value but `yes`, means it never does.
+Limits: once the run has stopped the guard is off, so whether a notification is sent, what it says
+and that there is only one are instructions to the model. It reaches only the user's own devices, by way
+of Anthropic and the phone's own push service.
+Verification: `tests/open-inbox.test.sh` (addresses it refuses, each system's opener, the six hours);
+guard tests for the refusal during a run and none after it; and a review by an agent
+that didn't write it. It found that the second reading could retry a failed merge, and that the
+count took in cards already answered. Both are fixed in the instructions.
+
 ## 2026-12-26: the user's own jobs, which a run can't add or change
 
 Problem: users want their own work done on a schedule, or held for the end of the week. A job is a
@@ -25,6 +170,74 @@ run may start. The guard is a seatbelt there, as elsewhere (SECURITY.md).
 Verification: `tests/jobs.test.sh` (order, dates, the end of the week, room left, unreadable
 fields, a planted heading, adding during a run, and that `done` touches three lines), and guard
 tests for writes, reads and the script.
+
+## 2026-12-26: a run may land an approved branch with the user's own script
+
+Problem: a run may merge what the user approved, but only locally and only while the default branch
+isn't checked out elsewhere. Someone who keeps a checkout on it and lands all work through a script of
+their own never has that, so every approval came back as a job. The guard didn't help there, and it
+didn't protect either: it doesn't look inside scripts, so `bash <that script> finish <any worktree>`
+went through for any branch, approved or not.
+Options: (A) leave approved branches as jobs; (B) let a run push the default branch itself after an approved
+merge; (C) let it use the user's script, named in a setting, for an approved commit only.
+Decision: C, by the user. B would put a push of the default branch in the plugin, with every repository's
+own rules about landing left out. Off unless `land_script` is set in `config.md`, which a run can't change.
+- **The name decides.** In a call that holds the script's file name, in any spelling the guard can undo,
+  every command is checked: the script itself, a few programs that only read, and the git commands it
+  takes to commit a change to it. Anything else is refused, so no wrapper needs a rule of its own.
+- **Four forms,** alone in the call and with every word plain: `status`, `resume <repo> burn/<branch>`,
+  `sync <worktree>`, `finish <worktree> [-m <title>]`. A word counts as plain only if the script gets it
+  as the guard reads it. Git Bash reads quotes, braces and wildcards again when PowerShell starts it, so
+  the rule there is tighter.
+- **What would land is the approved commit and nothing else.** `finish` needs a clean linked worktree on a
+  `burn/` branch, at the commit on the ticked card or in the page's answer. A merge `sync` made on top is
+  fine: its other parent is on origin's default branch, and its files are what git makes of the two by itself
+  (`git merge-tree --write-tree`, git 2.38). Five of those at most. A conflict the run resolved, or a fix
+  after a red suite, goes back to the user as a new commit to approve.
+- **Its history lands too.** So `finish` is refused while the branch holds another `burn/` branch's commits, or
+  commits of the local default branch the user hasn't pushed, that origin's default branch lacks.
+- **The script has to see what the guard saw.** Three rounds of independent review landed a commit nobody
+  approved, six ways, with commands the guard let through. They came down to three things. A name: git takes
+  a tag called `origin/main` before the branch, and a file `.git/origin/main` before both. A copy: the guard
+  went by the repository's own copy of origin's branch, which a fetch from a made-up origin can set. And a
+  setting: `git clone -c`, or a file copied into `.git`, can send a fetch or a push elsewhere.
+  - So the names the script uses have to lead where the guard looked.
+  - Origin itself is asked where its branch is, over the network, within the time the hook has.
+  - Settings aren't gone through one by one, since the next way to set one would be missed. `start.sh` writes
+    down what git goes by in each repository when the run begins: its settings, the user's own and the
+    system's, its hooks, attributes and grafts. `finish` is refused where any of it has changed or the
+    repository wasn't there. The settings of single branches, submodules, git-lfs and gh are left out, since
+    ordinary work changes them; the default branch's are looked at by themselves. A first `git
+    sparse-checkout`, `git lfs install --local` or husky install does change it, and landings in that
+    repository then wait for the next run.
+  - Replaced and grafted commits are read as what they are. `cp`, `mv`, `tee` and the like into `.git`,
+    `git config edit`, and settings or a template given to `clone` or `init` are refused everywhere.
+- **The run waits for it.** No background call and no `&`: a commit made in the worktree while the script ran
+  landed with the rest.
+- **The setting is read the same everywhere,** with a space before the colon, a blank line of it above or a
+  byte order mark in front. Each of those left the script unguarded without a word. `start.sh` prints the
+  script it read, and starts nothing on a value that isn't the full path of a script. `sed -i`, Perl and
+  Python could change `config.md`, though this record said a run can't. Now only programs known to read are
+  given it, by whatever path.
+- `park`, which pushes a branch and removes its worktree, is refused with the rest. It would push
+  whatever `push_branches` says, to a public repository too. The run leaves the worktree instead.
+- Without the setting nothing changes, and the guard still can't tell such a script from any other. It
+  doesn't guess from what a script is called. SECURITY.md says to name it, or to list it in `guard-deny.txt`.
+Accepted limits: with the setting on, an approval is what reaches the remote, with no look by the user in
+between. The script fetches after the guard has looked, so commits others push in that moment come in as
+well, merged by git, with no suite run on the result. A copy of the script made some other way than by
+redirecting its text, a wildcard or a variable in place of the name, and a script that calls it, aren't seen.
+What else the script does is its own business. Offline, nothing lands. Two calls sent at the same time are each checked before the other runs, as before.
+Verification: `tests/land-script.test.sh`, 278 checks on Windows with throwaway repositories, a real bare
+origin and a stand-in script, one resume, sync and finish run for real; three more for the Codex adapter,
+which hands its commands to the same guard; and `config.md` and `start.sh` in `guard-paths.test.sh` and
+`scripts.test.sh`. Each rule was taken out on purpose, 63 breaks before the reviews and 37 after them, and
+every time a check failed; two had none at first and got one. About 8,700 random changes to the four
+commands were then made up, for Bash, PowerShell 7 and Windows PowerShell, and the ones the guard allowed
+were run with a stand-in that notes the words it gets. That found four commands the script got otherwise
+than the guard had read them: two spaces in a row or a tab inside quotes, a word glued to the closing quote
+in PowerShell (`"land.sh"park`) and a line that a backtick carries on. All are refused now, and in the last
+3,500 there was none.
 
 ## 2026-12-26: the secrets check shows places only
 
@@ -64,6 +277,365 @@ folder and on one card. `guard-allow-mcp.txt` still takes `tool field=value`, fo
 writes themselves.
 Verification: read through; the check's text asks for no connector write. The guard and its tests
 are unchanged.
+
+## 2026-12-25: an approval is one commit, onto the default branch
+
+Problem: a run may merge what the user approved and nothing else. A third review found ways round both
+halves of that, most of them in the released plugin:
+- **Landing something else.** A tick in `INBOX.md` named no commit, so commits added to the branch
+  after it counted too. An approved branch could be merged into any branch. A local branch or a tag
+  called `origin/main` was taken for origin's copy in a fast-forward, and a command in front of a
+  fast-forward could change what it brought in. `git merge --ff-only -` merges the branch before this
+  one, and the guard skipped the dash as if it were an option. `-s ours` makes a commit even with
+  `--ff-only`. A bare pull went through when the branch's upstream had no copy here yet to look at.
+- **Making an approval.** The guard counted ticks, so an edit could move one to another box, rename a
+  ticked card or take out the line that reopens it. Any program the guard has no rule for could
+  write the saved page answers or `INBOX.md`. With the burn home in git, a ticked `INBOX.md` could
+  come in from another branch of it.
+- Found while testing this: in PowerShell, `$out = git push origin main` hid the command, because
+  the guard took `$out` for its name.
+Options: (A) take merging out of runs; (B) keep it, and tie an approval to what the user saw.
+Decision: B, by the user. A run may merge a branch that was already approved.
+- An approval is a repository, a branch and a commit, for the default branch. A card names its commit
+  (`tip:` in the comment line, as the page's items do), and a tick on a card without one approves
+  nothing. Cards ticked before this have to be ticked again.
+- A merge or a fast-forward onto a branch that isn't a `burn/` one is the only command in its call,
+  `cd` aside, and takes only options known to leave what comes in as it is: no strategy, no `-c`, no
+  lone dash. A fast-forward has to be to the commit origin's copy is at, and a bare pull has to have
+  origin's copy of the branch as its upstream in the settings.
+- An edit of `INBOX.md` may leave no answer that wasn't there: the card's heading, the box and, for a
+  Merge, the commit, after the last reopen. The guard works out what the file will hold, and refuses
+  an edit it can't place. For a Codex patch the adapter does that and hands over the result.
+- No shell command may name `page-answers`, not even to list it, and only programs known to read
+  may be given `INBOX.md`: `sed` to print lines and nothing else, and git but for the commands that
+  write the file they are given.
+- In the burn home's own repository, if it is one, a run adds and commits and does nothing else that
+  changes its files.
+- An approved merge also works from a linked worktree whose folder isn't named after the repository,
+  which is where the merge steps say to do it. It was refused before. So was one in a repository
+  whose `origin/HEAD` still names a branch that was renamed on the remote, once a fetch with
+  `--prune` has cleared the old name.
+- A stacked branch holds its base's commits, so its approval would have landed those too. It is
+  refused while another `burn/` branch that isn't merged ends inside it.
+Accepted limits: a script, or a path that doesn't spell the name (a variable, a wildcard, a link, a
+short name), gets past the rules on names. Two calls sent at the same time are each checked before
+the other runs. The run writes the card the user approves, so a card can still describe its commit
+badly. A base that was deleted, or has new commits since, isn't seen as one, and one that was
+squash-merged still counts as unmerged, so the user merges that stacked branch. Programs that run git
+themselves, such as `npm version`, commit where they stand. The rules cover what a run does, not what
+it leaves set up for the user's own next command: `git branch -u`, `push -u` and
+`fetch --set-upstream` can point `main` at another branch, and the user's next bare `git pull` on main
+would then bring that in (a run's own is refused). Where there is no local `main` a run can make one.
+Verification: 130 checks in `tests/guard-gaps.test.sh`, 338 for the inbox page and 48 for the Codex
+adapter. Each rule was taken out on purpose, one at a time, and every time a check failed; two rules
+had none at first and got one. The reviews' own attempts to land a branch nobody approved were run
+again in throwaway repositories, and each is refused at a step it can't do without. Chains of 14
+random git calls were run there as well, each call only if the guard allowed it, looking after each
+one for a commit on main that wasn't origin's or approved. 160 chains found one hole that no review
+had (`git worktree add -b -f`, in the entry below). Another 460 after the fix found none. A last review
+of the whole change ran approved merges end to end as well; the stacked branch, the renamed default
+branch and the switch behind `!` below come from it, and were added after those chains.
+
+## 2026-12-24: folders, branches and spellings the guard took on trust
+
+Problem: an independent review of the guard moved a default branch, or ran a command unchecked, in
+many ways that were there long before the changes it was asked to look at. **The released plugin
+has them.** The likeliest to happen by accident comes first:
+- The guard followed a `cd` wherever it stood, and took it and a `git switch` as done. After
+  `(cd <burn worktree> && ls); git commit`, a `cd` in a pipe, a background job or an untaken branch,
+  one that failed, or `popd`, it judged the commit by a folder the shell wasn't in. After
+  `git switch burn/x; git commit` it judged by a branch the switch may not have reached.
+- `--work-tree` was read as the repository, though it only says where the files are.
+- An unquoted heredoc's `$( )` and backticks run, and its text was skipped.
+- Flags joined, clustered or shortened (`checkout -Bmain`, `branch -qf`, `--forc`), and
+  `symbolic-ref`, `worktree add -B` and `rebase <x> main`, moved a branch with no rule in the way.
+- The `Monitor` tool runs shell commands and had no rules at all.
+- `me\rge`, `$'merge'`, `{merge,...}`, ``mer`ge`` in PowerShell and `$(echo merge)` are all `merge`
+  to a shell and were unknown words to the guard. So was a subcommand after a redirection.
+- `-c branch.*`, `fetch --stdin`, a fetch option whose value was read as the remote, and variables
+  such as `GIT_REPLACE_REF_BASE` changed what a name stood for.
+Closing those turned up more, in ordinary commands:
+- **A commit message that said `--abort`, `--skip` or `--quit` let the commit through with no check at
+  all**, neither of the branch nor for secrets. The rules looked for those flags in the command's
+  text. A merge's message did the same, and `--get` inside a value let `git config` write. The other
+  way round, a flag in quotes (`reset "--hard"`) or a shortened one wasn't seen.
+- **A script handed to `bash -c`, `eval` or `git submodule foreach` was read with its line breaks as
+  spaces**, so only its first command was checked, and an apostrophe after an escaped quote hid the
+  rest of a one-line script.
+- **A backslash in front of a space (`git -C ~/My\ Code/app push ...`) split the path in two**, and
+  the second half was taken for git's command.
+- **`git checkout burn/x a.txt` takes a file and stays where it is, and `git switch -` goes back to
+  the branch before.** The guard read the first as a switch and the second as nothing, so on main
+  `git checkout burn/x a.txt && git commit` went through, and on a `burn/` branch
+  `git switch - && git commit` did. `git switch -- main`, `git checkout main --` and
+  `git bisect reset main` weren't read as switches either, and `git checkout -p` was.
+- More commands move a branch: `git branch -m burn/x` on main renames main, which frees its name for
+  a branch at any commit; `gh pr checkout -b main` moves it to a pull request; `git lfs migrate` and
+  `git submodule update --merge` commit on what is checked out, and so does the `--skip` of a
+  cherry-pick or a rebase with what is left of it; `git rebase - main` moves main. Git passes the word
+  after `git worktree add -b` on as it is, so `-b -f ../w main` runs `git branch -f main`.
+- `xargs` gives a command words that aren't in it: `git branch --merged | xargs git branch -d`.
+- An apostrophe in a comment (`# don't ...`) hid every line after it, and so did one in a
+  PowerShell here-string.
+- A redirection right after a quoted word (`echo "a">file`) was never checked. Quotes were counted
+  word by word instead of read, which also refused messages such as `'it'\''s done'`.
+- A refusal that quoted a `$( )` printed a control byte, so the answer wasn't valid JSON, and Claude
+  Code may take no notice of an answer it can't read.
+- Git commands the guard had never heard of passed. `git history` and `git replay` are new, and move
+  every branch in their way. `git difftool -x` runs a program.
+- `bash <<< '...'` hands a shell a script, and a `cp` into `.git/refs` moves a branch with no git
+  command. A burn home whose `.git` is a file is a work tree of some other repository, and there a
+  run could commit on any branch.
+Options: read more of the shell's grammar, or refuse what can't be read for certain.
+Decision: read what people write every day the way the shell reads it, and refuse the rest. A run can
+always write a refused command another way, and the refusal says how.
+- The folder is certain after a first `cd` into a folder that is there, as far as `&&` carries a
+  later one, and after `( )`, which Bash gives a shell of its own. Otherwise anything that commits,
+  merges, rebases, pushes or stashes is refused, and so is a redirect to a relative path, until a
+  full path settles it (`git -C <full path>`). Other rules about files go on using the best guess.
+- A switch counts only as far as `&&` carries it, unless both branches are `burn/` ones. One with an
+  option the guard doesn't list leaves the branch unknown, and so does one behind another word: in
+  `! git switch burn/x && git commit` the commit runs when the switch failed.
+- Branch-moving flags are read in their plain form alone, and only for `burn/` branches.
+- A flag that lets a command through (`--abort`, `--get`) counts only as a word of its own. One that
+  is refused is found in quotes and shortened too.
+- `xargs` may start only the git commands that read, `add`, `rm` and `checkout --`.
+- `Monitor` is checked like `Bash`. A tool with no rules here that takes a command is refused, and
+  so is a git command that isn't on the guard's list.
+- A git command must have its subcommand as a plain word, and no escaped or listed words.
+- A heredoc is refused when its end word isn't quoted and it holds `$( )` or a backtick, when the
+  end word isn't one plain or quoted word, or when no line ends it.
+- Quotes are read in one place, as the shell reads them. A script for another shell is checked as
+  that shell gets it, by that shell's rules. One for `cmd` with `#`, `'`, `^` or `%` in it is refused.
+- Comments are skipped. PowerShell's block comments, expandable here-strings with `$( )`, curly
+  quotes and long dashes are refused where they would change what a command is.
+Corrections to earlier entries: they said more than the guard does.
+- The entry on page approvals below, and the one of 2026-11-19 in SECURITY.md, call the folder of
+  saved answers one a run can't write any other way. It is refused to the file tools, redirects and
+  the commands listed in the guard, not to every program that writes files. The same goes for
+  `INBOX.md`, where a tick moved from one box or card to another isn't seen either.
+- The page approvals entry says a fetch refspec, another repository and another upstream were
+  closed as ways to move a branch, and that an approved merge is alone in its call. The ways listed
+  above were still open; they are closed here.
+- The entry below on carriage returns lists comments, here-strings, curly quotes and an en dash as
+  not fixed, and says a script for `pwsh -c` from Bash is split by Bash's rules. All of that is
+  fixed here.
+SECURITY.md now says what an approval is worth.
+Accepted limits: a function defined in the command and called later, and what a script does, are
+not followed. Nor is a script that reaches a shell through `xargs`. What `git add` stages isn't
+checked when the commit is in the same call, so workflow.md now says to commit in one of its own.
+What it costs, with the entry above: of 507 everyday commands written down for this (`git -C`,
+`cd ... &&`, `( )`, pipes, loops, messages with quotes in them) it refuses 16, and the guard in main
+11. Ten are new:
+- on main, a fast-forward with anything beside it (`git fetch origin && git pull --ff-only`,
+  `| tail -2`) or with a `-c` in it (4);
+- `gh pr checkout` without `--detach`, and `git branch -m` with one name;
+- `sort INBOX.md`, and `ls` of the saved page answers;
+- an unquoted heredoc that holds `$(date)`, and `trap 'rm -rf "$tmp"' EXIT`, whose `rm -rf` was
+  refused on its own already.
+Five that main refuses pass, such as a loop of `(cd "$d" && npm test)` before a commit,
+`git checkout main a.txt && git commit` on a `burn/` branch, and a PowerShell here-string as the
+message. An everyday call takes up to about 20 ms longer than before, and a commit less.
+Verification: `tests/guard-gaps.test.sh`, 577 checks before the last review added 15 (six for the
+switch behind `!`, nine for the entry above). On the guard in main 413 of them fail: 371 were let through, 22 are ordinary commands it refused, and 20 were refused for another reason. The other suites
+pass, on Windows and Linux. Each rule was taken out on purpose, and each time a check failed. Random
+commands were run in real shells and the guard was asked about those that did harm: 364 that commit
+off a `burn/` branch, 200 that write a run control and 200 with a hidden `reset --hard`. None was
+allowed, and none of 198 harmless twins of the last two was refused. 1,660 random forms of
+`git checkout` and `git switch` were compared with what git does; the two kinds the guard got wrong
+are fixed.
+
+## 2026-12-24: a second command hidden behind a carriage return or an odd space
+
+Problem: the guard split a command where it thought the shell would, and was wrong about some
+characters. It turned a carriage return into a space, but PowerShell starts a new command there, so
+`git status<CR>git reset --hard` was read as one harmless `git status`. **The released plugin has
+this gap (checked in the 0.2.14 source), and so do the versions before it that split the same way.**
+Asking each shell about every character showed more of the same:
+- PowerShell ends a word at 23 characters besides the space and tab: NUL, vertical tab, form feed,
+  U+0085, U+00A0 and the Unicode spaces and separators, U+2028 and U+2029 included. The guard read
+  `git<form feed>reset` as one unknown word. Only a carriage return and a line feed end a command.
+- A PowerShell line that ends in a backtick goes on. The guard split it, so `git` on one line and
+  `reset --hard` on the next went unchecked. This is an ordinary way to write a long command.
+- A backslash was taken for an escape in PowerShell, where it is none. `"C:\"` never closed, so the
+  commands after it counted as quoted text.
+- In Bash, everything after a heredoc written with CRLF was taken for its body, and a word broken
+  by a backslash and a line feed (`re\<LF>set`) was read as two.
+- Bash treats none of the 23 as a separator. Git Bash drops a carriage return; Bash elsewhere keeps
+  it in the word.
+Options for a carriage return by itself: read it as a line break, or refuse it. For the odd spaces:
+turn them into spaces, or refuse them.
+Decision: refuse both. Reading a lone carriage return as a line break would open a gap in Bash,
+where `curl <url> <CR> -d @file` is one command. Turning a no-break space into a space would make
+the guard check another folder than the one git uses. So a command is refused when it holds a
+carriage return outside a CRLF or a control character other than a tab, and, when it is PowerShell
+or starts one, any of the Unicode spaces. CRLF is a line end, and ordinary CRLF commands pass. A
+line that goes on is joined as its shell joins it, except where the answer depends on more than the
+line: a backtick straight after a word before CRLF, and a backslash before CRLF outside Git Bash,
+are refused. The run can always write the command another way.
+Accepted limits: a no-break space inside a quoted PowerShell string is refused too, although it is
+harmless there. A PowerShell script handed to `pwsh -c` from Bash is still split by Bash's rules.
+Found while checking this and **not fixed here**: the guard doesn't know comments, so an apostrophe,
+`<<WORD` or a last backslash in one (`# don't ...`) hides the lines after it in both shells; nor
+PowerShell's here-strings, its curly quotes, or an en dash in front of a parameter's name.
+Verification: 59 new checks in `tests/guard-spellings.test.sh`, 38 of which fail on the guard before
+this; the rest are ordinary CRLF and continued commands that must pass, and refusals it already
+made. Thirteen deliberate breaks each fail at least one. Random mixes of words, quotes, escapes and
+line ends were then evaluated in Bash, PowerShell 7 and Windows PowerShell with `git` replaced by a
+function that notes its arguments: the guard refused all of the 750 it was asked about in which the
+shell really passed `reset --hard`. An earlier version of this change, which read a backtick before
+CRLF instead of refusing it, let two such texts through.
+
+## 2026-12-24: a deny line that still allows a plain git read
+
+Problem: a line in `guard-deny.txt` refuses every shell command whose text matches it. A user who
+lists a deploy script, so that no run can start it, also stops the run from reading that script
+on another branch or reviewing a change to it.
+Options: (A) a `read-ok:` mark on the line that lets plain git reads through; (B) let git reads
+through on every line; (C) leave it, and have the user paste the script. For A, either search the
+command for bad forms or accept only a listed good one.
+Decision: A, chosen by the user, and built as a list of good forms. B would open lines meant to
+keep a folder out of sight. A line without the mark works as before and wins when a command matches both,
+in either order. With the mark, the call must be `git show`, `git diff`, `git log` or `git grep`
+and nothing else:
+- only `-C <path>` and `--no-pager` may come before the subcommand. No `-c`, `--config-env`,
+  `--git-dir`, `--exec-path` or `--paginate`, and no assignment or wrapper before `git`.
+- every word that starts with a dash must be on a fixed list, whole. That leaves out `--output`,
+  `--ext-diff`, `--textconv`, `--help` and git grep's `-O`, and each of them shortened
+  (`--open-files-in-p`), clustered (`-nO`) or quoted. Words after `--` and option values are held
+  to the same list, so nothing depends on knowing which options take a value.
+- outside quotes, only characters that Bash, zsh and PowerShell don't expand into other words or
+  split on. A quoted part must end its word and hold no quote, no backslash and, in double quotes,
+  no `$` or backtick. ASCII only, since PowerShell takes curly quotes for quotes.
+- the JSON text is checked as well as the decoded command, so nothing can hide in how the guard
+  decodes an escape. That is how the carriage return below was found.
+- the repository's own settings (local, worktree and anything they include) must hold no
+  `diff.external`, `diff.<driver>.command` or `diff.<driver>.textconv`. With `diff.external=bash`
+  in another folder, `git -C <folder> diff ... deploy.sh` runs the script. The user's own global
+  and system settings are left alone; Git for Windows ships a textconv driver there. A `-C` path
+  that the shell and the guard would read differently (`'$HOME/x'`, `'~/x'`, `/tmp/x` in
+  PowerShell on Windows) is refused, or the wrong folder's settings would be checked.
+`git log` passes with or without `-p`, since without it git shows less.
+Review: an independent review of the first version found one way through, now closed. PowerShell
+cuts a word that starts with one dash at its first dot, so `git log -S.'--output=x'` gave git
+`--output=x` as an option of its own; a lone dot before a quote does the same. Both are refused. It
+also found a program that `git log` and `git show` start themselves, to check a signed commit when
+the repository's settings hold `log.showSignature` and `gpg.program`. Those settings are now refused
+like the diff ones.
+Accepted limits: the list covers shell commands only, so the Read tool can open the file, as it
+always could. It is matched against the command's text, so a short name or a link for a folder gets
+past an ordinary line, as before this change. Other settings that start programs
+(`core.fsmonitor`, filters) are as they are for every git command. A guard without this change
+reads a marked line as one long pattern that matches nothing, so the mark must not be added before
+the plugin is updated; setup.md says so.
+Verification: `tests/guard-reads.test.sh` asks about each command in Bash and in PowerShell: 267
+checks on the mark. Of the first 250, 184 fail on the guard before the mark; the 14 for the review's
+findings fail on the version it reviewed. Twenty-four deliberate breaks, one for
+each part of the check, all fail at least one of them. Two throwaway fuzzers ran everything the guard
+accepted for real, in Bash, PowerShell 7 and Windows PowerShell, on a made-up repository whose
+deploy script leaves a mark. One built commands from hostile pieces, the other mutated 33 attacks,
+30 of which work in at least one of those shells. Nothing accepted ran the script or wrote a file,
+while a guard with the option list taken out was caught at once. Not run on macOS's bash 3.2 yet:
+do a manual CI run there before a release.
+
+## 2026-12-24: a run may read its own saved tool results
+
+Problem: Claude Code saves a tool's output that is too long for a reply in
+`~/.claude/projects/<project>/<session id>/tool-results` and tells the session to read the file.
+The guard refuses everything under `~/.claude/projects`, where transcripts are, so a run lost
+those results and ran the command again in pieces.
+Options: allow the folder tree for the Read tool; allow this session's `tool-results` only; or
+keep refusing and have runs redirect long output to a file themselves.
+Decision: this session's `tool-results` only, and the Read tool only. The session id comes from
+the hook input, as the run's marker does. The path must be
+`$HOME/.claude/projects/<one folder>/<session id>/tool-results/<file>`, with a file name of
+letters, digits, `.`, `-` and `_` that neither starts nor ends with a dot. So `..`, NTFS streams,
+short names, `\\?\` and trailing dots or spaces don't fit. The folder's real path must equal the
+one named (no symlink or junction from the projects folder down), and the file must be a plain
+file with a single hard link. A name that looks like a secret is still refused. Edit, Write, Grep,
+Glob and the shell are refused as before, and so are a folder below `tool-results`, the
+transcript beside it, a subagent's files and any other session. Codex has no such folder and gets
+no exception.
+Accepted limits: the output of a command the run was allowed to run can hold anything, and this
+lets it be read as the reply would have. The file could be swapped for a link between the check
+and the read.
+Verification: `tests/guard-reads.test.sh`, 51 checks with made-up files under a profile folder with
+a space and an apostrophe. The five allowed reads fail on the guard before this. The rest are
+refusals it already made, kept so they stay refused, and among them are a hard link, and a junction
+(a symlink elsewhere) in place of the project, session and `tool-results` folders. Twelve deliberate
+breaks: ten fail a check, and the two that let a name end in a dot or a stream are still refused by
+the link check. A symlinked file is tested where the system lets an ordinary user make one. Not
+tried in a live run.
+
+## 2026-12-24: page approvals read with the new tools count for a merge
+
+Problem: the `claude-artifacts` tools save nothing to disk, and the guard lets a page approval
+merge a branch only from a file in `page-answers/<session>/answers`. So with those tools every
+Merge the user tapped on the page needed a second tick in `INBOX.md`.
+Options: (A) a hook that saves what the tool returned after each read of `answers`; (B) let the
+run write the answers down itself; (C) have the guard fetch the page; (D) keep the second tick.
+Decision: A, approved by the user. B makes an approval forgeable by the run, and C would need
+the user's claude.ai login in a hook. `save-answers.sh` runs on `PostToolUse` and
+`PostToolUseFailure` for `db_list`, `db_get` and `db_query`. It writes a run control, so it
+saves only on an exact match of everything, and otherwise leaves no approval:
+- the session holds the active run; the slug is `inbox_page_id`; the collection is `answers`,
+  or the path `answers/<id>`. A read of `items` changes nothing. Any other call clears.
+- the server is Claude Code's own or its host's: `mcp_server.source` is `sdk` or `claudeai`, or
+  `built_in` is true. A tool's name proves nothing, since a repository's `.mcp.json` can name a
+  server `claude-artifacts`. Without the field (before Claude Code 2.1.274), nothing is saved.
+- answers come from `tool_response` alone, read by a JSON parser, not a pattern. The first
+  `"tool_response"` in the text could be one the run wrote in a query filter. A member named
+  twice or with an escape is an error.
+- the summary, the tag it names, the closing tag and the count must all agree, so a cut-off
+  response saves nothing. Ids are letters, digits, `.`, `-` and `_`, never starting with a dot
+  or dash, and unique ignoring case.
+Stale answers: the saved ones are moved out of the guard's sight before the input is parsed, so
+a hook that crashes or is killed leaves none. A list or query replaces everything; a get replaces
+one answer; a failed read clears. A read of several pages is kept aside until its last page.
+A hook can also fail to start, so the guard itself clears the saved answers when it allows a
+`claude-artifacts` read that will replace them, and refuses the read if it can't. An answer counts for 15 minutes.
+The guard still needs repo, branch and current commit to match, and it gains one rule: a shell
+command that names `save-answers.sh` is refused, because the hook believes the response it is
+handed. That includes harmless commands (`git add`, `grep`), so a run can't commit a change to
+the file by name.
+Review: an independent review of the finished change found nothing that had to be fixed before a
+merge, and three things that should be. All three are fixed here:
+- On Windows, a Write to `page-answers::$INDEX_ALLOCATION/...` passed the guard's name checks and
+  landed in the real folder, which forged an approval. It was there before this change, and
+  reached `config.md` and `roots.txt` too. Such paths are now refused, as are names that end in a
+  dot or a space.
+- The saved answers were cleared only once the hook was running (the guard now does it first).
+- `git merge origin/burn/x` was checked against the local branch's commit, not the one it would
+  merge. The ref as written must now be the approved commit, and a pull is refused.
+A second reviewer checked those fixes and found older ways round the merge check, also fixed here:
+- `git merge --log burn/x` and `-S burn/x` hid the ref: the guard took it for the option's value.
+- The commit is compared before the call runs, so `git commit ... && git merge burn/x` merged
+  something else. An approved merge must now be the only command in the call, `cd` aside.
+- A fetch refspec could write `main` or `origin/main`, a pull could name another repository, and
+  an upstream could be pointed at another branch.
+- A stream or a final dot in the burn home's own name got past the check on `cp`, `Copy-Item` and
+  the like. And the first version of the path rule refused `> $env:TEMP\x`, which is ordinary.
+Accepted limits: a tick in `INBOX.md` names no commit, so it approves whatever the branch holds.
+If only `origin/burn/x` exists, there is no local commit to compare it with. The 15 minutes go by
+the file's time, which a command that reaches the folder by a glob could change. `ArtifactData`
+saves its own files, so the guard doesn't clear older ones before it reads. Two calls sent at the
+same time are each checked before the other runs. Also: a run that reaches the hook without spelling its name (a copy, a glob such as
+`save-answer?.sh`, quotes inside the name), or writes the folder from a script of its own, gets
+past a string match, as SECURITY.md says of every run control. Two cards that disagree about one
+branch and commit: the merge answer wins in the guard, so inbox.md has the run list every answer
+and act on neither. Two reads made in parallel are saved in the order their hooks finish; inbox.md says
+to make them one at a time. The response shape is from the hooks reference and the Agent SDK's
+types plus the tools' real output in a session, not from a captured hook call: an unexpected
+shape saves nothing and says so, and the `INBOX.md` tick still works.
+Verification: `tests/page-approvals.test.sh` checks each case above against the guard's real
+merge decision (338 checks), starting from a good approval so that a case which merely saved
+nothing new would fail. Fifteen deliberate breaks were made one at a time beside an unbroken
+copy that fails nothing: the server, slug, collection, id, session, event, repeated-member,
+count, page-order, last-page and error checks, clearing, replacing one answer, moving the old
+answers aside, and the guard's new rule. Each fails at least one check. The first round missed
+the event check, so a test was added for it. The checks for the first review's three fixes fail
+against the guard as it was before them (22 in `guard.test.sh`, 6 in `page-approvals.test.sh`), and
+so do those for the second's.
 
 ## 2026-12-12: "wishlist X" adds a line for the next run
 

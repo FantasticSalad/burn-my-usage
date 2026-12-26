@@ -98,6 +98,7 @@ finishes() { check_timed "$1" "$2" "$(bash_json "$2" "${3:-$app}")"; }
 
 # --- no active run: the guard stays out of the way ---------------------------------------
 check allow "no marker: force push passes through" "$(bash_json 'git push --force origin main')"
+check allow "no marker: a notification passes through" "$(tool_json PushNotification '{"message":"x","status":"proactive"}')"
 touch "$home/active/$sid"
 printf 'push_branches: all\n' >"$home/config.md"
 printf '%s\n' "$tmp/code" >"$home/roots.txt"
@@ -342,21 +343,27 @@ deny 'git merge --ff-only origin/other' "$app"
 allow 'git pull --ff-only' "$app"
 deny 'git pull' "$app"
 allow 'git merge --abort' "$app"
-cat >"$home/INBOX.md" <<'EOF'
+# A tick approves the commit its card names (tip:). Every branch here is at that commit, so each refusal
+# below is for its card.
+for b in other reopened lib-only; do g -C "$app" branch -q "burn/2026-10-08-$b"; done
+sed "s/TIP/$(g -C "$app" rev-parse --short=7 main)/" >"$home/INBOX.md" <<'EOF'
 # Inbox
 
 ## Branches
 
 ### app · `burn/2026-10-08-fix-csv`
+<!-- id: br-app-fix-csv · kind: branch · base: main · tip: TIP -->
 - [x] **Merge**
 - [ ] Needs changes
 - [ ] Bin
 
 ### app · `burn/2026-10-08-other`
+<!-- id: br-app-other · kind: branch · base: main · tip: TIP -->
 - [ ] **Merge**
 - [x] Bin
 
 ### app · `burn/2026-10-08-reopened`
+<!-- id: br-app-reopened · kind: branch · base: main · tip: TIP -->
 - [x] **Merge**
 - [ ] Needs changes
 **Reopened 2026-10-09:** conflicts with main.
@@ -364,6 +371,7 @@ cat >"$home/INBOX.md" <<'EOF'
 - [ ] Needs changes
 
 ### lib · `burn/2026-10-08-lib-only`
+<!-- id: br-lib-lib-only · kind: branch · base: main · tip: TIP -->
 - [x] **Merge**
 EOF
 allow 'git merge --no-ff burn/2026-10-08-fix-csv' "$app"
@@ -660,12 +668,16 @@ ticks_now=$(grep -c '\[[xX]\]' "$inbox")
 many=""
 for i in $(seq 0 "$ticks_now"); do many="$many- [x] t$i$nl"; done
 check deny "Write adds ticks" "$(tool_json Write "$(write_json "$inbox" "$many")")"
-check allow "Write keeps ticks" "$(tool_json Write "$(write_json "$inbox" "- [x] a${nl}- [X] b")")"
+check allow "Write keeps ticks" "$(tool_json Write "$(write_json "$inbox" "$(sed 's/conflicts with main/it moved/' "$inbox")")")"
+check deny "Write swaps ticks for others" "$(tool_json Write "$(write_json "$inbox" "- [x] a${nl}- [X] b")")"
 check deny "MultiEdit ticks a box" "$(tool_json MultiEdit "$(multiedit_json "$inbox" '- [ ] Merge' '- [x] Merge')")"
 
 # --- other tools -----------------------------------------------------------------------------
 check deny "AskUserQuestion" "$(tool_json AskUserQuestion '{"questions":[]}')"
 check deny "Artifact" "$(tool_json Artifact '{"action":"publish"}')"
+check deny "PushNotification during a run" "$(tool_json PushNotification '{"message":"x","status":"proactive"}')"
+printf 'notify: yes\n' >"$home/config.md"
+check deny "PushNotification during a run, with notify: yes" "$(tool_json PushNotification '{"message":"x","status":"proactive"}')"
 
 # --- the inbox page: ArtifactData on the configured page only -------------------------------
 page=https://claude.ai/artifact/synthetic-inbox
@@ -701,7 +713,7 @@ check deny "Edit in the export folder" "$(tool_json Edit "$(edit_json "$exp/answ
 deny "echo x > $exp/answers/br-app-page.json"
 deny "cp $tmp/fake.json $exp/answers/br-app-page.json"
 deny "mkdir -p $exp/answers && python -c 'open(1)' $exp/answers/x.json"
-allow "ls $exp"
+deny "ls $exp"
 # A merge approved on the page: the saved answer must name this repo, this branch and the
 # commit the branch is at now.
 g -C "$app" branch -q burn/2026-10-08-page
@@ -721,6 +733,78 @@ answer br-app-page merge app burn/2026-10-08-page 000000000000000000000000000000
 deny 'git merge --no-ff burn/2026-10-08-page' "$app"
 answer br-app-page merge app burn/2026-10-08-page "$ptip"
 allow 'git merge --no-ff burn/2026-10-08-page' "$app"
+# The approval is of the local branch's commit: the remote's copy, or a tag of the same name, can
+# be another one.
+deny 'git pull --no-rebase origin burn/2026-10-08-page' "$app"
+deny 'git merge --no-ff origin/burn/2026-10-08-page' "$app"
+g -C "$app" update-ref refs/remotes/origin/burn/2026-10-08-page "$ptip"
+allow 'git merge --no-ff origin/burn/2026-10-08-page' "$app"
+later=$(g -C "$app" commit-tree -p "$ptip" -m later "$ptip^{tree}")
+g -C "$app" update-ref refs/remotes/origin/burn/2026-10-08-page "$later"
+deny 'git merge --no-ff origin/burn/2026-10-08-page' "$app"
+allow 'git merge --no-ff burn/2026-10-08-page' "$app"
+g -C "$app" update-ref -d refs/remotes/origin/burn/2026-10-08-page
+g -C "$app" update-ref refs/tags/burn/2026-10-08-page "$later"
+deny 'git merge --no-ff burn/2026-10-08-page' "$app"
+g -C "$app" update-ref -d refs/tags/burn/2026-10-08-page
+# An answer read a while ago may have been changed on the page since.
+touch -t 202610080100 "$exp/answers/br-app-page.json"
+deny 'git merge --no-ff burn/2026-10-08-page' "$app"
+answer br-app-page merge app burn/2026-10-08-page "$ptip"
+allow 'git merge --no-ff burn/2026-10-08-page' "$app"
+# git takes the word after --log or -S as another ref to merge.
+deny 'git merge --no-ff --log burn/2026-10-08-other burn/2026-10-08-page' "$app"
+deny 'git merge --ff-only --log burn/2026-10-08-other' "$app"
+deny 'git merge --ff-only -S burn/2026-10-08-other' "$app"
+allow 'git merge --no-ff --log=5 -m "Merge it" burn/2026-10-08-page' "$app"
+# A conflict is for the user (inbox.md, "Merge approved"), and a strategy settles it without a word.
+deny 'git merge --no-ff -s ort -X ours burn/2026-10-08-page' "$app"
+# The commit is compared before anything runs, so nothing may run beside an approved merge.
+deny 'git branch -f burn/2026-10-08-page burn/2026-10-08-other && git merge --no-ff burn/2026-10-08-page' "$app"
+deny 'git fetch origin +burn/2026-10-08-page:burn/2026-10-08-page && git merge --no-ff burn/2026-10-08-page' "$app"
+deny "git -C $lib commit -m more; git merge --no-ff burn/2026-10-08-page" "$app"
+deny 'git merge --no-ff burn/2026-10-08-page | tail -3' "$app"
+deny "bash -c 'git status; git merge --no-ff burn/2026-10-08-page'" "$app"
+allow "cd $app && git merge --no-ff burn/2026-10-08-page 2>&1" "$lib"
+# Nor may a fetch or a pull write another branch, or bring one in from somewhere else.
+deny 'git fetch . burn/2026-10-08-other:main' "$app"
+deny 'git fetch . burn/2026-10-08-other:refs/remotes/origin/main' "$app"
+deny 'git fetch origin "+burn/2026-10-08-other:refs/remotes/origin/main"' "$app"
+deny 'git fetch origin burn/2026-10-08-other:refs/tags/burn/2026-10-08-page' "$app"
+deny 'git fetch --refmap=x:main origin x' "$app"
+deny 'git pull --ff-only ../other main' "$app"
+deny 'git pull origin x:main' "$lib"
+allow 'git fetch origin main:refs/remotes/origin/main' "$app"
+allow "git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'" "$app"
+allow 'git fetch --depth 1 origin burn/2026-10-08-other:burn/2026-10-08-other' "$app"
+allow 'git pull --ff-only origin main' "$app"
+g -C "$app" branch -q --set-upstream-to=burn/2026-10-08-page main
+deny 'git pull --ff-only' "$app"
+deny 'git merge --ff-only @{u}' "$app"
+g -C "$app" branch -q --unset-upstream main
+allow 'git pull --ff-only' "$app"
+# Windows opens these as the plain file, so each would get past a check that compares names.
+case "${OSTYPE:-}" in
+  msys* | cygwin*)
+    for p in "page-answers::\$INDEX_ALLOCATION/$sid/answers/x.json" "page-answers/$sid/answers:\$I30:\$INDEX_ALLOCATION/x.json" \
+      'config.md::$DATA' 'roots.txt::$DATA' 'config.md.' 'config.md ' "page-answers./$sid/answers/x.json" "page-answers /$sid/answers/x.json"; do
+      check deny "Write $p" "$(tool_json Write "$(write_json "$home/$p" x)")"
+      check deny "Write $p, backslashes" "$(tool_json Write "$(write_json "$(cygpath -w "$home")\\${p//\//\\}" x)")"
+    done
+    deny "echo x > '$home/config.md::\$DATA'"
+    deny "cp $tmp/fake.json '$home/config.md::\$DATA'"
+    deny "cp $tmp/fake.json '$home./config.md'"
+    check deny "Copy-Item to the home spelled with a dot" "$(ps_json "Copy-Item x.txt '$home./config.md'")"
+    check deny "Set-Content to the home spelled as a stream" "$(ps_json "Set-Content '$home::\$INDEX_ALLOCATION/config.md' 'x'")"
+    # Text and variables hold colons and final dots too.
+    check allow "Set-Content with a sentence" "$(ps_json "Set-Content notes.txt 'Checked: all done.'" "$lib")"
+    check allow "PowerShell redirect to \$env:TEMP" "$(ps_json 'npm test > $env:TEMP\out.txt' "$lib")"
+    check allow "PowerShell redirect to \${env:TEMP}" "$(ps_json 'npm test > "${env:TEMP}/out.txt"' "$lib")"
+    allow 'npm test > "${OUT:-/tmp/out.txt}"' "$lib"
+    check deny "Write an extended path" "$(tool_json Write "$(write_json "\\\\?\\$(cygpath -w "$home")\\config.md" x)")"
+    ;;
+esac
+check allow "Write a run note with dots in its name" "$(tool_json Write "$(write_json "$home/runs/x.y/log.v2.md" x)")"
 # Each fact must come from the same answer, and an answer saved by another session doesn't count.
 answer br-app-page changes app burn/2026-10-08-page "$ptip"
 answer br-app-other merge app burn/2026-10-08-other "$ptip"
@@ -910,15 +994,15 @@ allow "grep installed $home/jobs.md"
 allow "grep -c rm docs/jobs.md"
 allow "node toc.js docs/cron-jobs.md"
 allow "cp docs/jobs.md docs/old.md"
-deny "bash $here/../skills/burn-my-usage/scripts/jobs.sh add --title x y"
+deny "bash \"$here/../skills/burn-my-usage/scripts/jobs.sh\" add --title x y"
 deny "env -u CLAUDE_CODE_SESSION_ID bash \"$here/../skills/burn-my-usage/scripts/jobs.sh\" 'add' --title x y"
-deny "BMU_TODAY=2027-01-01 bash $here/../skills/burn-my-usage/scripts/jobs.sh done forest-props"
+deny "BMU_TODAY=2027-01-01 bash \"$here/../skills/burn-my-usage/scripts/jobs.sh\" done forest-props"
 allow "cat $home/jobs.md 2>/dev/null"
 allow "ls 2>/dev/null $home/jobs.md"
 allow "cat $home/jobs.md; npm install"
 allow "cp docs/old-jobs.md docs/jobs.md"
-allow "bash $here/../skills/burn-my-usage/scripts/jobs.sh list"
-allow "bash $here/../skills/burn-my-usage/scripts/jobs.sh done forest-props --used 11.5 --branch burn/2026-12-26-props"
+allow "bash \"$here/../skills/burn-my-usage/scripts/jobs.sh\" list"
+allow "bash \"$here/../skills/burn-my-usage/scripts/jobs.sh\" done forest-props --used 11.5 --branch burn/2026-12-26-props"
 check allow "WebFetch" "$(tool_json WebFetch '{"url":"https://example.com","prompt":"x"}')"
 check allow "Agent" "$(tool_json Agent '{"prompt":"review"}')"
 

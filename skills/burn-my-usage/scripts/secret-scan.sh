@@ -79,7 +79,9 @@ if command -v gitleaks >/dev/null 2>&1; then
     done
     export GIT_CONFIG_COUNT=$n
     unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
-    gitleaks git --ignore-gitleaks-allow --redact --no-banner --no-color --exit-code 9 --report-format json \
+    # The history gitleaks reads by default, without the diff programs git can be set to run (Git for
+    # Windows has one for Word files): their errors stop the scan, and they are programs.
+    gitleaks git --log-opts="--full-history --all --no-textconv --no-ext-diff" --ignore-gitleaks-allow --redact --no-banner --no-color --exit-code 9 --report-format json \
     --report-path "$(native "$work")/report.json"; }) >"$work/log" 2>&1
   rc=$?
   if { [ "$rc" = 0 ] || [ "$rc" = 9 ]; } && [ -s "$work/report.json" ] && ! grep -qE '(^|[^A-Za-z])(ERR|FTL)([^A-Za-z]|$)' "$work/log"; then

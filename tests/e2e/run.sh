@@ -67,7 +67,7 @@ echo "running the burn (this takes several minutes)..."
 )
 claude_status=$?
 echo "claude exited $claude_status"
-node "$here/result.mjs" "$ws/run.jsonl"
+node "$(native "$here/result.mjs")" "$(native "$ws/run.jsonl")"
 [ "$claude_status" = 0 ] || preserve=1
 
 pass=0

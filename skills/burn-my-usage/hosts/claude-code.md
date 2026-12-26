@@ -73,7 +73,9 @@ nothing outside a burn run.
 Then test it: `bash "${CLAUDE_SKILL_DIR}/scripts/start.sh" ${CLAUDE_SESSION_ID}`, then
 `echo burn-guard-selftest` (a refusal that says "self-test OK" means it works), then
 `bash "${CLAUDE_SKILL_DIR}/scripts/stop.sh" ${CLAUDE_SESSION_ID}`, and delete the empty run
-folder start.sh made. A hook added to settings mid-session may need a restart before it fires; if the
+folder start.sh made. If start.sh says `NO_USAGE` (they declined the status line, or it hasn't
+refreshed yet), put `--until-limit` before the session id for this test only: it needs no usage
+data, and the test does no work. A hook added to settings mid-session may need a restart before it fires; if the
 echo just runs, ask them to restart Claude Code and run `/burn-my-usage setup` again to test.
 
 ### Explain how to start a run
@@ -100,6 +102,9 @@ then, inside Claude Code:
   `caffeinate -i claude ...`. Windows: set sleep to Never while plugged in. Linux:
   `systemd-inhibit claude ...`.
 - **Stop it** any time with Esc, then `/burn-my-usage stop`.
+- **Every session until the weekly limit:** they type `BURN THE WEEK`, read the warning and confirm it.
+  A watcher then starts runs in sessions with no window and restarts one that drops. Mention it; don't
+  recommend it for a first run.
 - **From the VS Code panel**, where the status line doesn't refresh, offer the until-limit
   mode instead: pick auto mode in the panel's mode menu, then
   `/goal Run /burn-my-usage until-limit to the end. Done when its final report is written and stop.sh has printed STOPPED.`
@@ -109,13 +114,32 @@ then, inside Claude Code:
   session can finish it. If they chose `default_mode: until-limit` (setup.md step 5), plain
   `/burn-my-usage` already runs this way.
 
-Finish setup with a summary: where the burn home is, what was written, what to do next.
+### If they want a notification when a run ends (setup.md step 7)
+
+It shows on this computer. To get it on their phone too, they need the Claude app signed in to the
+same account with notifications allowed, "Push when Claude decides" switched on in `/config`, and
+Remote Control connected (`/remote-control`) in the session that does the run. Don't change these
+for them.
+
+Finish setup with a summary: where the burn home is, what was written, where the inbox is, what
+to do next.
 
 ## During a run
 
 During an unattended run, do not use AskUserQuestion or ExitPlanMode. Three consecutive
-refusals in auto mode pause for a human and end the unattended run. A notification is an
-outward message and requires the user's explicit authorisation.
+refusals in auto mode pause for a human and end the unattended run.
+
+A notification needs the user's explicit authorisation, and `notify: yes` in `config.md` is it.
+Any other value, or no `notify:` line, means none. The guard refuses `PushNotification` while the
+run is active, so send it after `stop.sh` has printed STOPPED and before the report, once: "Burn
+finished: 6 to answer (decisions about 8 min)." or "Burn finished: nothing to answer.", then the
+inbox page's link if there is one. Give no repo names, card text or file paths, and stay under 200
+characters. If the tool is missing or says it wasn't sent, leave it. Send none when the user ended
+the run with `/burn-my-usage stop`.
+
+When a tool's output is too long, Claude Code saves it and names the file, in this session's
+`tool-results` folder. Open that file with the Read tool. The guard refuses every other way to
+it (Bash, Grep, Glob) and everything else under `~/.claude/projects`.
 
 If the auto-mode classifier returns no verdict, it is transient: retry once, then do
 read-only work for a while. Smaller edits may help. Ten consecutive no-verdict responses

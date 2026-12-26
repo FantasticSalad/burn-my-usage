@@ -12,6 +12,30 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__claude[-_]artifacts__db_(list|get|query)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/burn-my-usage/scripts/save-answers.sh\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "^mcp__claude[-_]artifacts__db_(list|get|query)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/burn-my-usage/scripts/save-answers.sh\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [
@@ -19,6 +43,11 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/burn-my-usage/scripts/burn-it-all.sh\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/burn-my-usage/scripts/burn-week.sh\"",
+            "timeout": 15
           },
           {
             "type": "command",

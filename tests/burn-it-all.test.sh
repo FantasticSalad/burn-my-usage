@@ -38,6 +38,8 @@ check "an ordinary message prints nothing" '[ -z "$out" ]'
 check "an ordinary message arms nothing" '[ ! -e "$home/burn-it-all" ]'
 
 # --- during a run ------------------------------------------------------------------------------
+# A run with a stop line needs a current usage figure to start (scripts.test.sh covers the refusal).
+usage_at 50
 bash "$s/start.sh" sess-a >/dev/null
 usage_at 96
 check "without it the run stops at its line" '[[ $(bash "$s/usage.sh") == *verdict=stop* ]]'

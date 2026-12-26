@@ -25,7 +25,8 @@
 
 ## Merged from the inbox
 
-- <repo> `<branch>` merged locally as `<sha>`; push the default branch when ready.
+- <repo> `<branch>` merged locally as `<sha>`; push the default branch when ready. Or: landed on origin as
+  `<sha>` with the landing script.
 
 ## Skipped
 

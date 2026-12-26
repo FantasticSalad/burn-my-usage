@@ -12,6 +12,8 @@ check 'no config leaves home absent' '[ ! -e "$BURN_MY_USAGE_HOME" ]'
 mkdir -p "$BURN_MY_USAGE_HOME"
 printf 'config\n' >"$BURN_MY_USAGE_HOME/config.md"
 printf '%s\n' "$tmp/code" >"$BURN_MY_USAGE_HOME/roots.txt"
+now=$(date +%s)
+printf '{"captured_at":%s,"rate_limits":{"seven_day":{"used_percentage":5,"resets_at":%s}}}\n' "$now" "$((now+3600))" >"$BURN_MY_USAGE_HOME/usage.json"
 bash "$s/start.sh" first >"$tmp/first" & p1=$!
 BMU_HOST=codex bash "$s/start.sh" second >"$tmp/second" & p2=$!
 wait "$p1" || true

@@ -210,6 +210,14 @@ if command -v gitleaks >/dev/null 2>&1; then
   printf '[allowlist]\npaths = [".*"]\n' >"$tmp/allow-all.toml"
   out=$(GITLEAKS_CONFIG="$tmp/allow-all.toml" bash "$scan" "$clean" 2>&1); rc=$?
   check "the real gitleaks: neither an allow comment nor the user's own settings hide a value" has "allowed.txt:1: "
+  printf '%s\n' '*.doc diff=conv' >"$clean/.gitattributes"
+  printf 'x\n' >"$clean/a.doc"
+  git -C "$clean" add -A
+  git -C "$clean" commit -qm converter
+  git -C "$clean" config diff.conv.textconv "sh -c 'echo ran >>\"$tmp/converted\"; echo broken >&2; exit 1'"
+  out=$(bash "$scan" "$clean" 2>&1); rc=$?
+  check "the real gitleaks: a diff converter that fails doesn't stop the scan" has "SCANNED=tracked files and history"
+  check "...because it isn't run" [ ! -e "$tmp/converted" ]
 else
   echo "SKIP the real gitleaks: it isn't installed here"
 fi

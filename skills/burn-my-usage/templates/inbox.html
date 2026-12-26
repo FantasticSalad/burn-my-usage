@@ -1,5 +1,5 @@
 <title>Burn My Usage Inbox</title>
-<meta name="claude:search" content="A private inbox for an unattended coding helper: decisions to make, branches to review, jobs to do and ideas to triage, each answered with one tap. Ideas carry coloured tier flags (easy yes, quick call, think first) and can be filtered and sorted by tier. A dark look and a light one.">
+<meta name="claude:search" content="A private inbox for an unattended coding helper: decisions to make, branches to review, jobs to do and ideas to triage, each answered with one tap. Ideas carry coloured tier flags (easy yes, quick call, think first) and can be filtered and sorted by tier. Jobs are one line each, grouped by where they can be done. A dark look and a light one.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -10,7 +10,8 @@
    PICTURE the cards themselves; flag colours make a long Ideas tab scannable at a glance
    COLOUR two looks set as variables on [data-look]: Graphite (dark, the default) and Classic
    TYPE Plex in Classic, the system face in Graphite; Plex Mono for code in both
-   LAYOUT one 720px column, sticky counter bar, Ideas first with a tier filter row */
+   LAYOUT on a phone, one column with the queues in a bar at the bottom; on a wide screen, cards two
+          across under a sticky counter bar. Ideas first with a tier filter row; jobs one line each */
 :root, [data-look="classic"] {
   --bg: #F1F2F4; --surface: #FFFFFF; --chip: #E9ECF0; --ink: #15171C; --muted: #5B616D; --line: #D8DCE2;
   --accent: #2350C4; --mark: #FFE36A; --primary: #15171C; --on-primary: #FFFFFF;
@@ -60,7 +61,7 @@ h1 { font: 600 26px/1.15 var(--display); letter-spacing: 0.01em; margin: 0; text
 
 .tabs {
   position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
-  display: grid; grid-template-columns: repeat(6, minmax(min-content, 1fr)); gap: 4px;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
   background: var(--bg); padding-block: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line);
 }
 .tab {
@@ -72,10 +73,23 @@ h1 { font: 600 26px/1.15 var(--display); letter-spacing: 0.01em; margin: 0; text
 .tab .l { font: 500 11px/1.2 var(--body); letter-spacing: var(--track); text-transform: var(--caps); }
 .tab[aria-selected="true"] { background: var(--surface); border-color: var(--line); color: var(--ink); box-shadow: var(--shadow); }
 .tab .n.zero { color: var(--muted); font-weight: 500; }
-@media (max-width: 480px) { .tabs { gap: 2px; } .tab .l { font-size: 10px; letter-spacing: 0; } }
+.tab .n svg { width: 22px; height: 22px; display: block; }
+/* On a phone the queues sit under the thumb, in a bar at the bottom. */
+@media (max-width: 720px) {
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 6; margin: 0; gap: 2px;
+    padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+    background: var(--surface); border-bottom: 0; border-top: 1px solid var(--line);
+  }
+  .tab { min-height: 54px; align-content: center; border-radius: 10px; }
+  .tab[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 13%, var(--surface)); border-color: transparent; box-shadow: none; }
+  .tab[aria-selected="true"] .n { color: var(--accent); }
+  body { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+}
 
 main { display: grid; gap: 22px; padding-bottom: 8px; }
-section.group { display: grid; gap: 10px; }
+section.group { display: grid; gap: 10px; min-width: 0; }
+.cards { display: grid; gap: 10px; align-items: start; min-width: 0; }
 .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-top: 6px; }
 .group-head h2 { font: 600 15px/1.3 var(--display); letter-spacing: var(--track); text-transform: var(--caps); margin: 0; display: flex; align-items: center; gap: 8px; }
 .group-head h2 .gdot { width: 10px; height: 10px; border-radius: 50%; background: var(--tc); display: inline-block; }
@@ -86,7 +100,6 @@ section.group { display: grid; gap: 10px; }
   padding: 14px 16px 16px; display: grid; gap: 10px; min-width: 0;
 }
 .card.tiered { border-left: 5px solid var(--tc); }
-.card.quiet { background: transparent; box-shadow: none; }
 .card h3 { font: 600 17px/1.3 var(--body); margin: 0; text-wrap: balance; }
 .card p { margin: 0; }
 .card .q { font-size: 15px; }
@@ -144,7 +157,15 @@ details.more[open] > summary::before { transform: rotate(45deg); }
 .opt-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .opt-label { font-weight: 600; }
 .opt-tag { font: 600 11px/1.2 var(--body); letter-spacing: var(--track); text-transform: var(--caps); color: var(--muted); }
-.opt .go { flex: none; align-self: center; color: var(--accent); font-weight: 600; font-size: 13px; white-space: nowrap; }
+/* The answer is a button you can see: filled on the recommended option, outlined on the rest.
+   The whole row still takes the tap. */
+.opt .go {
+  flex: none; align-self: center; display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px;
+  border: 1.5px solid var(--accent); color: var(--accent); font: 600 14px/1 var(--body); white-space: nowrap;
+}
+.opt.is-rec .go { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.opt:hover:not(:disabled) .go { background: var(--accent); border-color: var(--accent); color: var(--on-primary); }
+.opt:active:not(:disabled) .go { transform: scale(0.96); }
 .opt .box { flex: none; width: 20px; height: 20px; margin-top: 1px; border: 2px solid var(--muted); border-radius: 5px; display: grid; place-items: center; }
 .opt[aria-pressed="true"] .box { background: var(--accent); border-color: var(--accent); }
 .opt[aria-pressed="true"] .box::after { content: ""; width: 5px; height: 10px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
@@ -190,8 +211,8 @@ select { min-height: 40px; padding: 6px 8px; }
 .fchip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .fchip[aria-pressed="true"] .c { color: inherit; opacity: 0.8; }
 .sortrow { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
-.bulk { display: grid; gap: 8px; padding: 12px; border-radius: var(--radius); background: var(--ok-bg); }
-.bulk p { margin: 0; font-size: 14px; }
+.bulk { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 12px; border-radius: var(--radius); background: var(--ok-bg); }
+.bulk p { margin: 0; font-size: 14px; flex: 1 1 200px; }
 
 a { color: var(--accent); }
 .src { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
@@ -201,8 +222,43 @@ a { color: var(--accent); }
 .empty { padding: 28px 16px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius); }
 .empty strong { display: block; color: var(--ink); font: 600 16px/1.3 var(--display); margin-bottom: 4px; }
 
+/* What holds work up, said once above the cards */
+.blockers {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; width: 100%;
+  padding: 10px 12px; min-height: 48px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--wait) 45%, var(--line));
+  background: var(--wait-bg); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.35; cursor: pointer;
+}
+.blockers svg { flex: none; width: 18px; height: 18px; color: var(--wait); }
+.blockers:focus-visible, .jrow-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* A job is one line that opens in place */
+.jrows { background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--radius); overflow: hidden; min-width: 0; }
+.jrow + .jrow { border-top: 1px solid var(--line); }
+.jrow-head {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: center; text-align: left;
+  padding: 11px 12px 11px 14px; min-height: 54px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.jrow-head:hover, .jrow.is-open .jrow-head { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
+.jrow-title { grid-column: 1; font-weight: 600; font-size: 15px; line-height: 1.3; }
+.jrow-meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.jrow-caret { grid-column: 2; grid-row: 1 / span 2; width: 18px; height: 18px; color: var(--muted); }
+.jrow-body { display: grid; gap: 10px; padding: 6px 14px 14px; }
+.jrow p, .logline p { margin: 0; }
+.group-head h2 svg, .fchip svg { width: 16px; height: 16px; flex: none; }
+
+/* A closed card is one line of a log */
+.loglines { background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--radius); min-width: 0; }
+.logline { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 12px 10px 14px; }
+.logline + .logline { border-top: 1px solid var(--line); }
+.logline-day { font: 500 12px/1.6 var(--mono); color: var(--muted); }
+.logline-title { font-weight: 600; font-size: 14px; line-height: 1.45; }
+.logline-title .chip { margin-right: 6px; font-weight: 500; }
+.logline-body { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.lookrow { display: flex; align-items: center; gap: 12px; color: var(--ink); }
+
 footer.how { margin-top: 36px; padding-top: 14px; padding-bottom: 72px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
 footer.how p { margin: 0; max-width: 65ch; }
+footer.how[hidden] { display: none; }
 .cmds { display: grid; gap: 10px; margin-top: 18px; color: var(--ink); }
 .cmds > h2 { font: 600 15px/1.3 var(--display); letter-spacing: var(--track); text-transform: var(--caps); margin: 0; }
 .cmd-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--radius); }
@@ -222,17 +278,20 @@ footer.how p { margin: 0; max-width: 65ch; }
   max-width: calc(100% - 32px); background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 8px; font-size: 14px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
-@media (prefers-reduced-motion: no-preference) { .card, .opt { transition: border-color 120ms ease; } }
+@media (max-width: 720px) { #toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }
+/* A wide screen has room for cards two across. */
+@media (min-width: 900px) {
+  .col { max-width: 1100px; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tabs { grid-template-columns: repeat(5, minmax(0, 132px)); justify-content: start; }
+}
+@media (prefers-reduced-motion: no-preference) { .card, .opt { transition: border-color 120ms ease; } .opt .go { transition: background-color 120ms ease, color 120ms ease; } }
 </style>
 
 <div class="band pad">
   <header class="top col">
     <div class="title-row">
       <h1>Burn My Usage Inbox</h1>
-      <div class="look-toggle" role="group" aria-label="Look">
-        <button type="button" id="look-graphite" data-look-choice="graphite" aria-pressed="true">Graphite</button>
-        <button type="button" id="look-classic" data-look-choice="classic" aria-pressed="false">Classic</button>
-      </div>
     </div>
     <p id="summary" class="summary">Loading your inbox…</p>
   </header>
@@ -242,14 +301,20 @@ footer.how p { margin: 0; max-width: 65ch; }
     <nav class="tabs" id="tabs" role="tablist" aria-label="Queues"></nav>
     <main id="view" aria-live="polite"></main>
     <footer class="how">
+      <div class="lookrow"><strong>Look</strong>
+        <div class="look-toggle" role="group" aria-label="Look">
+          <button type="button" id="look-graphite" data-look-choice="graphite" aria-pressed="true">Graphite</button>
+          <button type="button" id="look-classic" data-look-choice="classic" aria-pressed="false">Classic</button>
+        </div>
+      </div>
       <p><strong>How this works.</strong> Your answers save the moment you tap. The next run reads them before it does anything else, acts on them in your repos and refills this inbox.</p>
-      <p>Approving a branch approves the exact commit shown on its card. The next run merges it into your local default branch after the tests pass. Nothing is pushed to a default branch, deployed or published from here or by a run.</p>
-      <p>Ideas wait for as long as you like. Each wears a flag: <b>Easy yes</b> is small, safe and clearly good, so a yes without reading is fine; <b>Quick call</b> is low risk but needs your pick, so read the plain line; <b>Think first</b> is risky or big, so read it properly. Yes queues one for the next run, Later keeps it at the bottom of the tab, No closes it, and Write an answer says anything else. Anything built from a yes waits on a branch for your review.</p>
+      <p>Approving a branch approves the exact commit shown on its card. The next run merges it into your local default branch after the tests pass, or, if you named a landing script of your own in config.md, lands and pushes it with that. Nothing else is pushed to a default branch, and nothing is deployed or published, from here or by a run.</p>
+      <p>Ideas wait for as long as you like. Each wears a flag: <b>Easy yes</b> is small, safe and clearly good, so a yes without reading is fine; <b>Quick call</b> is low risk but needs your pick, so read the plain line; <b>Think first</b> is risky or big, so read it properly. Yes queues one for the next run, Later keeps it at the bottom of the tab, No closes it, and Write an answer says anything else. Anything built from a yes waits on a branch for your review. A run with nothing left to do may also build a few small ones by itself, as many as <b>build_ideas</b> in config.md allows. Those say “Burn's own idea” under Review.</p>
       <p>Deferred items come back on the next run. Your look is saved on this device only. Only you can open or answer this inbox.</p>
       <section class="cmds" aria-labelledby="cmds-h">
         <h2 id="cmds-h">Things you can type in Claude Code</h2>
         <ul class="cmd-list">
-          <li class="cmd"><div class="say"><span class="phrase">/burn-my-usage</span><span class="what">A full run: acts on your answers, merges what you approved, works the queue and refills this inbox. <b>Never deploys or pushes a default branch.</b></span></div><button class="copy" type="button" data-say="/burn-my-usage" aria-label="Copy /burn-my-usage"></button></li>
+          <li class="cmd"><div class="say"><span class="phrase">/burn-my-usage</span><span class="what">A full run: acts on your answers, merges what you approved, works the queue and refills this inbox. <b>Never deploys, and never pushes a default branch unless you gave it a landing script.</b></span></div><button class="copy" type="button" data-say="/burn-my-usage" aria-label="Copy /burn-my-usage"></button></li>
           <li class="cmd"><div class="say"><span class="phrase">/burn-my-usage inbox</span><span class="what">Record your answers now. No building and no merges; those wait for the next full run.</span></div><button class="copy" type="button" data-say="/burn-my-usage inbox" aria-label="Copy /burn-my-usage inbox"></button></li>
           <li class="cmd"><div class="say"><span class="phrase">/burn-my-usage plan</span><span class="what">A dry run: shows what the next run would work on and changes nothing.</span></div><button class="copy" type="button" data-say="/burn-my-usage plan" aria-label="Copy /burn-my-usage plan"></button></li>
           <li class="cmd"><div class="say"><span class="phrase">/burn-my-usage status</span><span class="what">Usage so far this week, open branches and what's waiting here.</span></div><button class="copy" type="button" data-say="/burn-my-usage status" aria-label="Copy /burn-my-usage status"></button></li>
@@ -272,8 +337,7 @@ footer.how p { margin: 0; max-width: 65ch; }
     { id: "decide", label: "Decide" },
     { id: "review", label: "Review" },
     { id: "jobs", label: "Jobs" },
-    { id: "deferred", label: "Deferred" },
-    { id: "done", label: "Done" },
+    { id: "more", label: "More" },       // deferred and closed cards, how it works, the look
   ];
   const KIND_TAB = { decision: "decide", branch: "review", job: "jobs", idea: "ideas" };
   const EFFORT = {
@@ -293,8 +357,16 @@ footer.how p { margin: 0; max-width: 65ch; }
   const TIER_ALIAS = { taste: "quick" };
   const TIER_ORDER = ["easy", "quick", "think", "none"];
   const SORTS = { tier: "By tier", newest: "Newest first", repo: "By repo" };
+  // Where a job can be done, read from the words a run put in the card's `where`.
+  const PLACES = {
+    phone: { label: "Phone", long: "From your phone" },
+    desk: { label: "Desk", long: "At your desk" },
+    box: { label: "Server", long: "On the server" },
+    session: { label: "With Claude", long: "In a session with Claude" },
+  };
+  const PLACE_ORDER = ["phone", "desk", "box", "session"];
   const LOOKS = ["graphite", "classic"];
-  const KEY = { tab: "burn-inbox.tab", look: "burn-inbox.look", filter: "burn-inbox.ideas-filter", sort: "burn-inbox.ideas-sort" };
+  const KEY = { tab: "burn-inbox.tab", look: "burn-inbox.look", filter: "burn-inbox.ideas-filter", sort: "burn-inbox.ideas-sort", place: "burn-inbox.jobs-place" };
 
   function load(key, ok, fallback) {
     try { const v = localStorage.getItem(key); if (v != null && ok(v)) return v; } catch (e) {}
@@ -308,10 +380,14 @@ footer.how p { margin: 0; max-width: 65ch; }
     answers: new Map(),
     gotItems: false,
     gotAnswers: false,
-    tab: load(KEY.tab, v => TABS.some(x => x.id === v), "ideas"),
+    // A tab saved before Deferred and Done moved into More still opens where it pointed.
+    tab: (t => (t === "deferred" || t === "done" ? "more" : t))(load(KEY.tab, v => v === "deferred" || v === "done" || TABS.some(x => x.id === v), "ideas")),
     look: load(KEY.look, v => LOOKS.includes(v), "graphite"),
     ideaFilter: load(KEY.filter, v => v === "all" || Object.prototype.hasOwnProperty.call(TIERS, v), "all"),
     ideaSort: load(KEY.sort, v => Object.prototype.hasOwnProperty.call(SORTS, v), "tier"),
+    jobPlace: load(KEY.place, v => v === "all" || Object.prototype.hasOwnProperty.call(PLACES, v), "all"),
+    openJobs: new Set(),          // job rows opened to read
+    doneShown: 30,                // closed cards on show; "Show older" adds more
     open: new Set(),              // answered cards reopened to change the answer
     compose: new Set(),           // cards with the "write an answer" box open
     details: new Set(),           // cards with Details expanded
@@ -389,6 +465,19 @@ footer.how p { margin: 0; max-width: 65ch; }
     const n = Math.round((today() - d) / 86400000);
     return n <= 0 ? "new today" : n === 1 ? "waiting 1 day" : "waiting " + n + " days";
   }
+  // A job's age as a chip: plain for the first month, amber after one, red after two.
+  function age(found) {
+    const d = parseDay(found); if (!d) return null;
+    const n = Math.round((today() - d) / 86400000);
+    return { text: n <= 0 ? "new today" : n === 1 ? "1 day" : n < 60 ? n + " days" : Math.round(n / 30) + " months", cls: n >= 60 ? "bad" : n >= 30 ? "wait" : "" };
+  }
+  function placeOf(it) {
+    const w = String((it && it.where) || "").toLowerCase();
+    if (/session|pairing/.test(w)) return "session";
+    if (/\bbox\b|sudo|server|ssh/.test(w)) return "box";
+    if (/phone|anywhere/.test(w)) return "phone";
+    return "desk";
+  }
   function toast(msg) {
     const t = document.getElementById("toast");
     t.textContent = msg; t.hidden = false;
@@ -432,8 +521,10 @@ footer.how p { margin: 0; max-width: 65ch; }
   }
   function bringToTop(el) {
     const tabs = document.getElementById("tabs");
-    const stuck = parseFloat(getComputedStyle(tabs).top) || 0;
-    const top = el.getBoundingClientRect().top + window.scrollY - (stuck + tabs.getBoundingClientRect().height + 10);
+    const cs = getComputedStyle(tabs);
+    // The tabs cover the top of the page only where they stick there (a wide screen).
+    const cover = cs.position === "sticky" ? (parseFloat(cs.top) || 0) + tabs.getBoundingClientRect().height : 0;
+    const top = el.getBoundingClientRect().top + window.scrollY - (cover + 10);
     window.scrollTo({ top: Math.max(0, top) });
   }
 
@@ -498,13 +589,13 @@ footer.how p { margin: 0; max-width: 65ch; }
     try {
       await db.collection("answers").doc(id).set(body);
       S.answers.set(id, body);        // the snapshot brings the same answer; this keeps the layout still
-      S.open.delete(id); S.compose.delete(id); S.draft.delete(id); S.picks.delete(id); S.confirm = null; S.error = null;
-      S.scrollTo = next;
+      S.open.delete(id); S.compose.delete(id); S.draft.delete(id); S.picks.delete(id); S.openJobs.delete(id); S.confirm = null; S.error = null;
+      S.scrollTo = it.kind === "job" ? null : next;      // a job is one line: the list just closes up
       toast({
         choose: "Saved. The next run acts on it.",
         defer: "Deferred. It comes back on the next run.",
         drop: "Dropped. The next run closes it.",
-        merge: "Approved. The next run merges it locally.",
+        merge: "Approved. The next run merges it.",
         changes: "Sent. The next run fixes it on the branch.",
         bin: "Marked to bin. The next run deletes the branch.",
         done: "Marked done.",
@@ -558,7 +649,23 @@ footer.how p { margin: 0; max-width: 65ch; }
   }
 
   // ---------- pieces ----------
-  const FLAG_SVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .8h1.3v10.4H2zM3.9 1.2h6.4L8.6 3.9l1.7 2.7H3.9z"/></svg>';
+  // Fixed line icons, drawn here and never taken from item text.
+  const ICONS = {
+    right: '<path d="M9 6l6 6-6 6"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+    more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+    phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
+    desk: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    box: '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+    session: '<path d="M5 5h14v10h-9l-5 4z"/>',
+  };
+  function icon(name, cls) {
+    const box = document.createElement("span");
+    box.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + "</svg>";
+    if (cls) box.firstChild.setAttribute("class", cls);
+    return box.firstChild;
+  }
+  const FLAG_SVG ='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .8h1.3v10.4H2zM3.9 1.2h6.4L8.6 3.9l1.7 2.7H3.9z"/></svg>';
   function flag(it) {
     const t = tierOf(it);
     const el = h("span", { class: "flag t-" + t, title: TIERS[t].hint });
@@ -615,20 +722,33 @@ footer.how p { margin: 0; max-width: 65ch; }
     return h("label", { class: "note", for: "note-" + id }, h("span", { class: "eyebrow", text: label }), ta);
   }
   // "Write an answer": free text, sent on its own as a `reply`, or kept as the note on whichever button is tapped next.
+  // On a branch the same box says what needs changing; on a job it is a note for the next run.
   function composer(id, it) {
     if (!S.compose.has(id)) return null;
+    const close = h("button", { class: "btn link", type: "button", onclick: () => { S.compose.delete(id); if (S.error && S.error.id === id) S.error = null; render(); } }, "Close");
+    if (it.kind === "branch") return h("div", { class: "compose" },
+      noteBox(id, "What should change before it merges", "Say it plainly; the next run fixes it on this branch"),
+      h("div", { class: "actions" },
+        h("button", { class: "btn primary", type: "button", disabled: S.busy.has(id), onclick: () => needsChanges(id, it) }, "Send: needs changes"), close));
+    if (it.kind === "job") return h("div", { class: "compose" },
+      noteBox(id, "Note for the next run (it goes with the button you tap)", "What you found, or why not"),
+      h("div", { class: "actions" }, close));
     return h("div", { class: "compose" },
       noteBox(id, "Your answer, or a note for the button you tap", "Say it in your own words: yes but smaller, no because, do this instead…"),
       h("div", { class: "actions" },
-        h("button", { class: "btn primary", type: "button", disabled: S.busy.has(id), onclick: () => act(id, it, "reply") }, "Send as my answer"),
-        h("button", { class: "btn link", type: "button", onclick: () => { S.compose.delete(id); render(); } }, "Close")));
+        h("button", { class: "btn primary", type: "button", disabled: S.busy.has(id), onclick: () => act(id, it, "reply") }, "Send as my answer"), close));
   }
-  function writeLink(id) {
+  function focusNote(id) { const ta = document.getElementById("note-" + id); if (ta) ta.focus({ preventScroll: true }); }
+  function writeLink(id, label) {
     if (S.compose.has(id)) return null;
-    return h("button", { class: "btn link", type: "button", onclick: () => {
-      S.compose.add(id); render();
-      const ta = document.getElementById("note-" + id); if (ta) ta.focus({ preventScroll: true });
-    } }, "Write an answer");
+    return h("button", { class: "btn link", type: "button", onclick: () => { S.compose.add(id); render(); focusNote(id); } }, label || "Write an answer");
+  }
+  // "Needs changes" opens the box the first time, and sends once it says what to change.
+  function needsChanges(id, it) {
+    if (!S.compose.has(id)) { S.compose.add(id); render(); focusNote(id); return; }
+    const d = draftOf(id);
+    if (!d.note || !d.note.trim()) { S.error = { id, msg: "Say what needs changing, so the next run can fix it." }; render(); focusNote(id); return; }
+    act(id, it, "changes");
   }
   function errorLine(id) {
     return S.error && S.error.id === id ? h("p", { class: "err", id: "err-" + id, role: "alert", text: S.error.msg }) : null;
@@ -714,7 +834,7 @@ footer.how p { margin: 0; max-width: 65ch; }
     const sha = shortSha(it.tip);
     const card = h("article", { class: "card", id: "c-" + id, "data-open": a ? null : "1" },
       h("div", { class: "card-top" }, chips(it, [
-        it.mergeOrder ? chip("merge " + it.mergeOrder) : null, ciChip, it.size ? chip(it.size) : null, it.local ? chip("local only", "wait") : null,
+        it.ownIdea ? chip("Burn's own idea", "wait") : null, it.mergeOrder ? chip("merge " + it.mergeOrder) : null, ciChip, it.size ? chip(it.size) : null, it.local ? chip("local only", "wait") : null,
       ])),
       h("h3", null, ...inline(it.title || it.branch || "Branch")),
       it.branch ? h("p", { class: "branch-name", text: it.branch + (it.base ? "  →  " + it.base : "") + (sha ? "  @ " + sha : "") }) : null);
@@ -732,49 +852,59 @@ footer.how p { margin: 0; max-width: 65ch; }
 
     if (a && !S.open.has(id)) { add(card, answeredStrip(id, it, a), errorLine(id), source(it)); return card; }
 
-    add(card, noteBox(id, "Note (required for “Needs changes”)", "What should change before it merges"));
     if (S.confirm === id + ":bin") {
-      add(card, confirmRow(id, "Bin this branch? The next run records its last commit and deletes it.", "Bin it", () => act(id, it, "bin")));
+      add(card, confirmRow(id, "Bin this branch? The next run records its last commit and deletes it." + (it.ownIdea ? " The idea won't come back." : ""), "Bin it", () => act(id, it, "bin")));
     } else {
       add(card, h("div", { class: "actions" },
         h("button", { class: "btn ok", type: "button", disabled: busy || !sha, onclick: () => act(id, it, "merge") }, sha ? "Approve merge at " + sha : "Approve merge"),
-        h("button", { class: "btn", type: "button", disabled: busy, onclick: () => {
-          const d = draftOf(id);
-          if (!d.note || !d.note.trim()) { S.error = { id, msg: "Say what needs changing, so the next run can fix it." }; render(); const ta = document.getElementById("note-" + id); if (ta) ta.focus(); return; }
-          act(id, it, "changes");
-        } }, "Needs changes"),
+        S.compose.has(id) ? null : h("button", { class: "btn", type: "button", disabled: busy, onclick: () => needsChanges(id, it) }, "Needs changes"),
         h("button", { class: "btn", type: "button", disabled: busy, onclick: () => act(id, it, "defer") }, "Defer"),
         h("button", { class: "btn danger", type: "button", disabled: busy, onclick: () => { S.confirm = id + ":bin"; render(); } }, "Bin"),
-        a ? h("button", { class: "btn link", type: "button", onclick: () => { S.open.delete(id); render(); } }, "Keep my answer") : null));
+        a ? h("button", { class: "btn link", type: "button", onclick: () => { S.open.delete(id); S.compose.delete(id); render(); } }, "Keep my answer") : null));
       if (!sha) add(card, h("p", { class: "small muted", text: "This card has no commit recorded, so it can't be approved here. The next run refreshes it." }));
     }
-    add(card, errorLine(id), source(it));
+    add(card, composer(id, it), errorLine(id), source(it));
     return card;
   }
 
-  function jobCard(id, it, a) {
+  // A job is one line that opens in place: a long Jobs tab of full cards was a wall. The line
+  // says where the job can be done and how long it has waited.
+  function jobRow(id, it, a) {
     const busy = S.busy.has(id);
-    const card = h("article", { class: "card", id: "c-" + id, "data-open": a ? null : "1" },
-      h("div", { class: "card-top" }, chips(it, [it.where ? chip(it.where) : null])),
-      h("h3", null, ...inline(it.title || "Job")),
+    const isOpen = S.openJobs.has(id);
+    const g = age(it.found);
+    const row = h("article", { class: "jrow" + (isOpen ? " is-open" : ""), id: "c-" + id, "data-open": a ? null : "1" },
+      h("button", {
+        class: "jrow-head", type: "button", "aria-expanded": isOpen ? "true" : "false",
+        onclick: () => { if (isOpen) S.openJobs.delete(id); else S.openJobs.add(id); S.confirm = null; render(); },
+      },
+        h("span", { class: "jrow-title" }, ...inline(it.title || "Job")),
+        h("span", { class: "jrow-meta" },
+          a ? h("span", { class: "muted", text: answerText(it, a) }) : it.where ? h("span", { class: "muted", text: it.where }) : null,
+          chip(it.repo), !a && g ? chip(g.text, g.cls) : null, !a && it.reopenedAt ? chip("back again", "wait") : null),
+        icon(isOpen ? "down" : "right", "jrow-caret")));
+    if (!isOpen) return row;
+    const body = h("div", { class: "jrow-body" },
       h("div", { class: "fields" }, field("What to do", prose(it.steps)), field("Why it matters", prose(it.why))),
       shots(it));
-    if (a && !S.open.has(id)) { add(card, answeredStrip(id, it, a), errorLine(id), source(it)); return card; }
-    add(card, noteBox(id, "Note (optional)", "What you found, or why not"));
+    add(row, body);
+    if (a && !S.open.has(id)) { add(body, answeredStrip(id, it, a), errorLine(id), source(it)); return row; }
     if (S.confirm === id + ":drop") {
-      add(card, confirmRow(id, "Drop this job? The next run records that you're not doing it.", "Drop it", () => act(id, it, "drop")));
+      add(body, confirmRow(id, "Drop this job? The next run records that you're not doing it.", "Drop it", () => act(id, it, "drop")));
     } else {
-      add(card, h("div", { class: "actions" },
+      add(body, h("div", { class: "actions" },
         h("button", { class: "btn primary", type: "button", disabled: busy, onclick: () => act(id, it, "done") }, "Done"),
         h("button", { class: "btn", type: "button", disabled: busy, onclick: () => act(id, it, "defer") }, "Defer"),
         h("button", { class: "btn danger", type: "button", disabled: busy, onclick: () => { S.confirm = id + ":drop"; render(); } }, "Drop"),
-        a ? h("button", { class: "btn link", type: "button", onclick: () => { S.open.delete(id); render(); } }, "Keep my answer") : null));
+        writeLink(id, "Add a note"),
+        a ? h("button", { class: "btn link", type: "button", onclick: () => { S.open.delete(id); S.compose.delete(id); render(); } }, "Keep my answer") : null));
     }
-    add(card, errorLine(id), source(it));
-    return card;
+    add(body, composer(id, it), errorLine(id), source(it));
+    return row;
   }
 
-  // Ideas: things a run thinks could be built, never built unasked. A plain line and a tier flag
+  // Ideas: things a run thinks could be built. One it builds without a yes moves to Review, where its
+  // branch says whose idea it was (ownIdea). A plain line and a tier flag
   // up top for the five-second read; the detail folds away when there is a plain line.
   function ideaCard(id, it, a) {
     const opts = optsOf(it);
@@ -821,31 +951,37 @@ footer.how p { margin: 0; max-width: 65ch; }
   function deferredCard(id, it, a) {
     const kind = it.kind === "branch" ? "branch" : it.kind === "job" ? "job" : it.kind === "idea" ? "idea" : "decision";
     return h("article", { class: "card", id: "c-" + id },
-      h("div", { class: "card-top" }, chips(it, [chip(kind)])),
+      h("div", { class: "card-top" }, chips(it, [chip(kind), it.ownIdea ? chip("Burn's own idea", "wait") : null])),
       h("h3", null, ...inline(it.title || "Untitled")),
       h("p", { class: "small muted", text: "Comes back to its queue on the next run." }),
       a.note ? prose(a.note, "small") : null,
       S.confirm === id + ":drop"
-        ? confirmRow(id, kind === "branch" ? "Bin this branch instead of keeping it deferred?" : "Drop this instead of keeping it deferred?", kind === "branch" ? "Bin it" : "Drop it", () => act(id, it, kind === "branch" ? "bin" : "drop"))
+        ? confirmRow(id, kind === "branch" ? "Bin this branch instead of keeping it deferred?" + (it.ownIdea ? " The idea won't come back." : "") : "Drop this instead of keeping it deferred?", kind === "branch" ? "Bin it" : "Drop it", () => act(id, it, kind === "branch" ? "bin" : "drop"))
         : h("div", { class: "actions" },
             h("button", { class: "btn", type: "button", disabled: S.busy.has(id), onclick: () => undo(id) }, "Answer now"),
             h("button", { class: "btn danger", type: "button", disabled: S.busy.has(id), onclick: () => { S.confirm = id + ":drop"; render(); } }, kind === "branch" ? "Bin" : "Drop")),
       errorLine(id));
   }
 
-  function doneCard(id, it) {
+  // A closed card is one line of a log: the day, what it was, what happened.
+  function doneLine(id, it) {
     const dropped = it.state === "dropped";
-    return h("article", { class: "card quiet", id: "c-" + id },
-      h("div", { class: "card-top" }, chips(it, [chip(dropped ? "dropped" : "done", dropped ? "" : "ok"), it.closedAt ? chip(niceDay(it.closedAt)) : null])),
-      h("h3", null, ...inline(it.title || "Untitled")),
-      prose(it.outcome, "small"));
+    const d = parseDay(it.closedAt);
+    return h("div", { class: "logline", id: "c-" + id },
+      h("span", { class: "logline-day", text: d ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "" }),
+      h("div", { class: "logline-body" },
+        h("p", { class: "logline-title" }, chip(it.repo), ...inline(it.title || "Untitled")),
+        prose(it.outcome, "small muted")),
+      chip(dropped ? "dropped" : "done", dropped ? "" : "ok"));
   }
 
-  function group(title, hint, cards, tier) {
+  // `box` names the element the cards sit in: "cards" (two across on a wide screen) unless a
+  // list brings its own ("jrows", "loglines"). `ico` puts a fixed icon before the title.
+  function group(title, hint, cards, tier, box, ico) {
     if (!cards.length) return null;
     return h("section", { class: "group" + (tier ? " t-" + tier : "") },
-      h("div", { class: "group-head" }, h("h2", null, tier ? h("span", { class: "gdot", "aria-hidden": "true" }) : null, title), hint ? h("span", { class: "hint", text: hint }) : null),
-      cards);
+      h("div", { class: "group-head" }, h("h2", null, tier ? h("span", { class: "gdot", "aria-hidden": "true" }) : null, ico ? icon(ico) : null, title), hint ? h("span", { class: "hint", text: hint }) : null),
+      h("div", { class: box || "cards" }, cards));
   }
   function empty(title, text) {
     return h("div", { class: "empty" }, h("strong", { text: title }), h("span", { text: text }));
@@ -869,9 +1005,9 @@ footer.how p { margin: 0; max-width: 65ch; }
     const o = optsOf(it);
     return it.pick !== "many" && (!o.length || o.some(x => x.id === it.recommended));
   }
-  function bulkRow(list) {
+  function bulkRow(list, min) {
     const ok = list.filter(([, it]) => bulkable(it));
-    if (!ok.length) return null;
+    if (ok.length < (min || 1)) return null;
     if (S.bulk) return h("div", { class: "bulk" }, h("p", { text: "Saving " + S.bulk.done + " of " + S.bulk.total + "…" }));
     if (S.confirm === "bulk:easy") {
       return confirmRow("bulk", "Yes to all " + ok.length + " easy ideas? Where one has options, its recommended option is taken. Anything built waits on a branch for your review, and you can undo any of them here.",
@@ -879,7 +1015,8 @@ footer.how p { margin: 0; max-width: 65ch; }
     }
     const skipped = list.length - ok.length;
     return h("div", { class: "bulk" },
-      h("p", { text: "These are small and safe. Saying yes to all of them without reading is fine." + (skipped ? " " + skipped + " need a pick from you, so they're left out." : "") }),
+      h("p", null, h("b", { text: ok.length === 1 ? "1 easy yes. " : ok.length + " easy yeses. " }),
+        "Small and safe: saying yes without reading is fine." + (skipped ? " " + skipped + (skipped === 1 ? " more needs" : " more need") + " a pick from you, so " + (skipped === 1 ? "it's" : "they're") + " left out." : "")),
       h("div", { class: "actions" }, h("button", { class: "btn ok", type: "button", onclick: () => { S.confirm = "bulk:easy"; render(); } }, "Yes to all " + ok.length)));
   }
   function ideasView(open, pending, later) {
@@ -887,11 +1024,13 @@ footer.how p { margin: 0; max-width: 65ch; }
     const counts = { all: open.length };
     TIER_ORDER.forEach(t => { counts[t] = 0; });
     open.forEach(([, it]) => { counts[tierOf(it)]++; });
-    out.push(ideaBar(counts));
     const f = S.ideaFilter;
     const keep = x => f === "all" || tierOf(x[1]) === f;
     const shown = open.filter(keep);
-    if (f === "easy" && shown.length) out.push(bulkRow(shown));
+    // Offered at the top of the tab, not only behind the Easy filter. With every tier on show it
+    // wants at least two, or the strip is no shorter than the one card.
+    if (f === "easy" || f === "all") out.push(bulkRow(open.filter(x => tierOf(x[1]) === "easy"), f === "all" ? 2 : 1));
+    out.push(ideaBar(counts));
     if (S.ideaSort === "tier") {
       for (const t of TIER_ORDER) out.push(group(TIERS[t].label, TIERS[t].hint, shown.filter(x => tierOf(x[1]) === t).map(([id, it]) => ideaCard(id, it, null)), t));
     } else if (S.ideaSort === "repo") {
@@ -909,9 +1048,62 @@ footer.how p { margin: 0; max-width: 65ch; }
     }
     out.push(group("Answered", "waiting for the next run", pending.filter(keep).map(([id, it, a]) => ideaCard(id, it, a))));
     out.push(group("Later", "kept, and not in the count; answer any time", later.filter(keep).map(([id, it, a]) => ideaCard(id, it, a))));
-    if (!open.length && !pending.length && !later.length) out.push(empty("No ideas waiting", "When a run empties its queue it leaves ideas here. Nothing waits on them, and none is built without a yes."));
+    if (!open.length && !pending.length && !later.length) out.push(empty("No ideas waiting", "When a run empties its queue it leaves ideas here. Nothing waits on them, and nothing merges without you."));
     else if (!shown.length && f !== "all") out.push(empty("No " + TIERS[f].label.toLowerCase() + " ideas waiting", "Tap All to see every idea."));
     return out;
+  }
+
+  // ---------- the Jobs tab: one line each, under where the job can be done, oldest first ----------
+  function jobsView(open, pending) {
+    const out = [];
+    const counts = { all: open.length };
+    PLACE_ORDER.forEach(p => { counts[p] = 0; });
+    open.forEach(([, it]) => { counts[placeOf(it)]++; });
+    const fchip = (id, label, n) => h("button", {
+      class: "fchip", type: "button", "aria-pressed": S.jobPlace === id ? "true" : "false",
+      onclick: () => { S.jobPlace = id; save(KEY.place, id); S.confirm = null; render(); },
+    }, id === "all" ? null : icon(id), label, h("span", { class: "c", text: String(n) }));
+    if (open.length) out.push(h("div", { class: "filters", role: "group", "aria-label": "Show jobs by where they can be done" },
+      fchip("all", "All", counts.all),
+      PLACE_ORDER.filter(p => counts[p] > 0 || S.jobPlace === p).map(p => fchip(p, PLACES[p].label, counts[p]))));
+    const oldest = (a, b) => String(a[1].found || "").localeCompare(String(b[1].found || "")) || String(a[1].title || "").localeCompare(String(b[1].title || ""));
+    const keep = x => S.jobPlace === "all" || placeOf(x[1]) === S.jobPlace;
+    for (const p of PLACE_ORDER) {
+      if (S.jobPlace !== "all" && S.jobPlace !== p) continue;
+      const list = open.filter(x => placeOf(x[1]) === p).sort(oldest);
+      out.push(group(PLACES[p].long, list.length === 1 ? "1 job" : list.length + " jobs, oldest first", list.map(([id, it]) => jobRow(id, it, null)), null, "jrows", p));
+    }
+    const answered = pending.filter(keep);
+    out.push(group("Answered", "waiting for the next run", answered.map(([id, it, a]) => jobRow(id, it, a)), null, "jrows"));
+    if (!open.length && !pending.length) out.push(empty("No jobs for you", "Things that need your hands, like a login or a key to rotate, appear here."));
+    else if (S.jobPlace !== "all" && !counts[S.jobPlace] && !answered.length) out.push(empty("No jobs here", "Tap All to see every job."));
+    return out;
+  }
+
+  // ---------- the More tab: what is deferred, then what closed, as a log ----------
+  function moreView(deferred, done) {
+    const out = [];
+    out.push(group("Deferred", "they come back on the next run", deferred.map(([id, it, a]) => deferredCard(id, it, a))));
+    const shown = done.slice(0, S.doneShown);
+    out.push(group("Done", "what your answers led to, newest first", shown.map(([id, it]) => doneLine(id, it)), null, "loglines"));
+    if (done.length > shown.length) out.push(h("div", { class: "actions" },
+      h("button", { class: "btn", type: "button", onclick: () => { S.doneShown += 50; render(); } }, "Show older (" + (done.length - shown.length) + " more)")));
+    if (!deferred.length && !done.length) out.push(empty("Nothing deferred or closed yet", "Defer anything you can't face today and it comes back on the next run. What your answers led to shows here once a run has acted on them."));
+    return out;
+  }
+
+  // What holds work up, said once above the other queues. A tap goes to it.
+  function blockers(decide, review, mins) {
+    const parts = [];
+    if (decide) parts.push(decide + (decide === 1 ? " decision" : " decisions"));
+    if (review) parts.push(review + (review === 1 ? " branch" : " branches"));
+    return h("button", {
+      class: "blockers", type: "button",
+      onclick: () => { S.tab = decide ? "decide" : "review"; save(KEY.tab, S.tab); S.confirm = null; render(); window.scrollTo({ top: 0 }); },
+    },
+      h("span", null, h("b", { text: parts.join(" and ") }), (decide + review === 1 ? " is" : " are") + " holding work up." +
+        (decide ? " About " + mins + " min" + (review ? " for the " + (decide === 1 ? "decision." : "decisions.") : ".") : "")),
+      icon("right"));
   }
 
   // ---------- render ----------
@@ -944,27 +1136,25 @@ footer.how p { margin: 0; max-width: 65ch; }
     else if (S.status === "error") sum.textContent = "The inbox couldn't load. Reload the page to try again.";
     else if (!ready) sum.textContent = "Loading your inbox…";
     else {
-      const mins = buckets.decide.reduce((n, x) => n + (EFFORT[x[1].effort] || EFFORT.short).min, 0);
-      const easy = buckets.ideas.filter(x => tierOf(x[1]) === "easy").length;
-      const parts = [];
-      if (buckets.ideas.length) parts.push(buckets.ideas.length + (buckets.ideas.length === 1 ? " idea" : " ideas") + (easy ? " (" + easy + " easy yes)" : ""));
-      if (buckets.decide.length) parts.push(buckets.decide.length + (buckets.decide.length === 1 ? " decision" : " decisions") + " (about " + mins + " min)");
-      if (buckets.review.length) parts.push(buckets.review.length + (buckets.review.length === 1 ? " branch" : " branches") + " to review");
-      if (buckets.jobs.length) parts.push(buckets.jobs.length + (buckets.jobs.length === 1 ? " job" : " jobs") + " for you");
+      // The counts are on the tabs, so this line says only what the tabs can't.
+      const open = buckets.ideas.length + buckets.decide.length + buckets.review.length + buckets.jobs.length;
       const waitingN = pending.decide.length + pending.review.length + pending.jobs.length + pending.ideas.length;
-      sum.textContent = (parts.length ? parts.join(" · ") + "." : "Nothing waiting on you.") +
-        (waitingN ? " " + waitingN + " answered, waiting for the next run." : "");
+      sum.textContent = (open ? "" : "Nothing waiting on you. ") +
+        (waitingN ? waitingN + " answered, waiting for the next run." : open ? "Your answers save the moment you tap." : "");
     }
+    const mins = buckets.decide.reduce((n, x) => n + (EFFORT[x[1].effort] || EFFORT.short).min, 0);
 
     // Tabs
     const tabs = document.getElementById("tabs");
     tabs.replaceChildren(...TABS.map(t => {
-      const n = buckets[t.id].length;
+      const n = t.id === "more" ? 0 : buckets[t.id].length;
       return h("button", {
         class: "tab", role: "tab", type: "button", id: "tab-" + t.id,
         "aria-selected": S.tab === t.id ? "true" : "false",
         onclick: () => { S.tab = t.id; save(KEY.tab, t.id); S.confirm = null; render(); window.scrollTo({ top: 0 }); },
-      }, h("span", { class: "n" + (n ? "" : " zero"), text: ready ? String(n) : "–" }), h("span", { class: "l", text: t.label }));
+      },
+        t.id === "more" ? h("span", { class: "n" }, icon("more")) : h("span", { class: "n" + (n ? "" : " zero"), text: ready ? String(n) : "–" }),
+        h("span", { class: "l", text: t.label }));
     }));
 
     // View
@@ -990,18 +1180,16 @@ footer.how p { margin: 0; max-width: 65ch; }
       }
       out.push(group("Answered", "waiting for the next run", pending.review.map(([id, it, a]) => branchCard(id, it, a))));
       if (!buckets.review.length && !pending.review.length) out.push(empty("No branches to review", "New burn/ branches appear here, grouped by repo in merge order."));
-    } else if (S.tab === "jobs") {
-      out.push(group("Only you can do these", "a login, a console, a payment, hardware", buckets.jobs.map(([id, it]) => jobCard(id, it, null))));
-      out.push(group("Answered", "waiting for the next run", pending.jobs.map(([id, it, a]) => jobCard(id, it, a))));
-      if (!buckets.jobs.length && !pending.jobs.length) out.push(empty("No jobs for you", "Things that need your hands, like a login or a key to rotate, appear here."));
-    } else if (S.tab === "deferred") {
-      out.push(group("Deferred", "they come back on the next run", buckets.deferred.map(([id, it, a]) => deferredCard(id, it, a))));
-      if (!buckets.deferred.length) out.push(empty("Nothing deferred", "Defer anything you can't face today. It comes back on the next run."));
-    } else {
-      out.push(group("Done", "what your answers led to, newest first", buckets.done.map(([id, it]) => doneCard(id, it))));
-      if (!buckets.done.length) out.push(empty("Nothing closed yet", "After a run acts on your answers, the results show here."));
+    } else if (S.tab === "jobs") out = jobsView(buckets.jobs, pending.jobs);
+    else out = moreView(buckets.deferred, buckets.done);
+    // Nothing waits on a branch nobody asked for, so Burn's own ideas don't count here.
+    const asked = buckets.review.filter(x => !x[1].ownIdea).length;
+    if (ready && S.tab !== "decide" && S.tab !== "review" && buckets.decide.length + asked) {
+      out.unshift(blockers(buckets.decide.length, asked, mins));
     }
     view.replaceChildren(...out.filter(Boolean));
+    // How it works, the commands and the look sit under More, off the queues.
+    document.querySelector("footer.how").hidden = S.tab !== "more";
 
     if (focusId) {
       const el = document.getElementById(focusId);

@@ -37,8 +37,11 @@ usage_at() { # weekly percent used, captured this many seconds ago
 }
 
 # --- an ordinary run is unchanged ---------------------------------------------------------------
+# It needs a current figure to start (scripts.test.sh covers the refusal); it goes stale later.
+usage_at 50 0
 bash "$s/start.sh" sess-a >/dev/null
-check "an ordinary run has no mode line" '! grep -q mode "$home/active/sess-a"'
+rm -f "$home/usage.json"
+check "an ordinary run has no mode line" '[ -f "$home/active/sess-a" ] && ! grep -q mode "$home/active/sess-a"'
 check "an ordinary run without usage data is unknown" '[[ $(bash "$s/usage.sh") == *verdict=unknown* ]]'
 limit sess-a
 check "a limit in an ordinary run records nothing" '[ ! -e "$home/limit-hit" ]'
@@ -114,8 +117,11 @@ out=$(bash "$s/start.sh" sess-a)
 check "default_mode starts an until-limit run with no flag" '[[ $out == *UNTIL_LIMIT=on* && $out == *"default_mode in config.md"* ]] && grep -qx "mode until-limit" "$home/active/sess-a"'
 check "and it goes on without usage data" '[[ $(bash "$s/usage.sh") == *verdict=go* ]]'
 bash "$s/stop.sh" sess-a >/dev/null
+out=$(bash "$s/start.sh" --run sess-a); rc=$?
+check "--run without usage data is refused whatever the default" '[ "$rc" = 3 ] && [[ $out == *NO_USAGE* ]] && [ ! -e "$home/active/sess-a" ] && [ ! -e "$home/run.lock" ]'
+usage_at 50 0
 out=$(bash "$s/start.sh" --run sess-a)
-check "--run starts a run with usage checks anyway" '[[ $out == *RUN_DIR=* && $out != *UNTIL_LIMIT* ]] && [ -f "$home/active/sess-a" ] && ! grep -q mode "$home/active/sess-a" && [[ $(bash "$s/usage.sh") == *verdict=unknown* ]]'
+check "--run starts a run with usage checks anyway" '[[ $out == *RUN_DIR=* && $out != *UNTIL_LIMIT* ]] && [ -f "$home/active/sess-a" ] && ! grep -q mode "$home/active/sess-a" && [[ $(bash "$s/usage.sh") == *stop_at=90* ]]'
 bash "$s/stop.sh" sess-a >/dev/null
 check "--paths reports the default" '[[ $(bash "$s/start.sh" --paths) == *DEFAULT_MODE=until-limit* ]]'
 out=$(BMU_HOST=codex bash "$s/start.sh" sess-c 2>&1); rc=$?
@@ -123,7 +129,7 @@ check "Codex runs with usage checks and says why" '[ "$rc" = 0 ] && [[ $out == *
 BMU_HOST=codex bash "$s/stop.sh" sess-c >/dev/null
 printf -- '- default_mode: until-limt\n' >"$home/config.md"
 out=$(bash "$s/start.sh" sess-a)
-check "a value it can't use means usage checks" '[[ $out == *DEFAULT_MODE_IGNORED* && $out != *UNTIL_LIMIT* ]] && ! grep -q mode "$home/active/sess-a"'
+check "a value it can't use means usage checks" '[[ $out == *DEFAULT_MODE_IGNORED* && $out != *UNTIL_LIMIT* ]] && [ -f "$home/active/sess-a" ] && ! grep -q mode "$home/active/sess-a"'
 bash "$s/stop.sh" sess-a >/dev/null
 printf -- '- stop_at: 90\n' >"$home/config.md"
 check "without the setting, --paths says run" '[[ $(bash "$s/start.sh" --paths) == *DEFAULT_MODE=run* ]]'

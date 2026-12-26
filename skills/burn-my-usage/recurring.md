@@ -37,8 +37,8 @@ commit for one from the history. **Use nothing else.** Whatever a command prints
 conversation, so a search that shows the matching line has already leaked it.
 
 Its last line starts `SCANNED=`, and names anything in the repo it left out: put that on **Last
-result**. With
-`NOT_SCANNED=`, or with neither line (a timeout, say), the repo wasn't scanned, which is never clean.
+result**. With `NOT_SCANNED=`, or with neither line (a timeout, say), the repo wasn't scanned, which
+is never clean.
 
 **Never open, print, blame or diff a place it names** to see whether the value is real, in this check
 or any other this run. Judge by the place:

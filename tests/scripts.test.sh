@@ -127,6 +127,109 @@ out=$(bash "$s/start.sh" sess-1 2>&1); rc=$?
 expect "start with no absolute root is refused" "$out" "NO_ROOTS"
 refute "start with no absolute root marks no session" "$(ls "$home")" "active"
 printf '%s\n' "$tmp/code" >"$home/roots.txt"
+# A landing script the guard couldn't go by would be left unguarded, so nothing starts on one.
+printf '#!/usr/bin/env bash\n' >"$tmp/land.sh"
+printf 'MZ' >"$tmp/land.exe"
+for bad in land.sh '"/opt/land.sh"' /nowhere/land.sh "$tmp" "$tmp/land.exe" "$tmp/x/../land.sh" bash "$(command -v bash)"; do
+  printf -- '- land_script:   # the blank line of the template\n- land_script: %s\n' "$bad" >"$home/config.md"
+  out=$(bash "$s/start.sh" --until-limit sess-1 2>&1); rc=$?
+  expect "start on land_script $bad is refused" "$out" "BAD_LAND_SCRIPT"
+  expect "start on land_script $bad exits 3" "$rc" "3"
+done
+refute "start on a bad land_script marks no session" "$(ls "$home")" "active"
+refute "start on a bad land_script takes no run lock" "$(ls "$home")" "run.lock"
+# When a run may land branches, its marker holds each repository's git settings as they were. The guard
+# compares them (land-script.test.sh). Single branches' settings change all the time and don't count.
+mark_of() { # config.md's land_script line
+  printf '%s\n' "$1" >"$home/config.md"
+  bash "$s/start.sh" --until-limit sess-1 >/dev/null 2>&1
+  grep '^repo ' "$home/active/sess-1"
+  bash "$s/stop.sh" sess-1 >/dev/null 2>&1
+}
+for r in one group/two; do git -c init.defaultBranch=main init -q "$tmp/code/$r"; done
+printf '# mine\n%s # code\r\n' "$tmp/code" >"$home/roots.txt"
+m1=$(mark_of "land_script: $tmp/land.sh")
+expect "the marker names a repository" "$m1" "code/one/.git"
+expect "and one in a folder of its own" "$m1" "code/group/two/.git"
+git -C "$tmp/code/one" config branch.burn/x.remote origin
+git -C "$tmp/code/one" config lfs.x y
+if [ "$(mark_of "land_script: $tmp/land.sh")" = "$m1" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a branch's own settings changed the mark"; fi
+git -C "$tmp/code/one" config url.a.insteadOf b
+if [ "$(mark_of "land_script: $tmp/land.sh")" != "$m1" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL a new address didn't change the mark"; fi
+# The guard's shell can have another language, which orders the hooks another way, and an old git that can't
+# list settings with their scope has to make no mark rather than one that covers none.
+printf 'a\n' >"$tmp/code/one/.git/hooks/B-hook"
+printf 'b\n' >"$tmp/code/one/.git/hooks/a-hook"
+one_mark() { (. "$s/lib.sh"; repo_mark "$tmp/code/one"); }
+if [ "$(LC_ALL=C one_mark)" = "$(LC_ALL=en_US.UTF-8 one_mark 2>/dev/null)" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL the mark depends on the language"; fi
+mkdir "$tmp/oldgit"
+printf '#!/usr/bin/env bash\ncase " $* " in *" --show-scope "*) exit 129 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$tmp/oldgit/git"
+chmod +x "$tmp/oldgit/git"
+if out=$(PATH="$tmp/oldgit:$PATH" one_mark); then fail=$((fail + 1)); echo "FAIL a git without --show-scope made a mark: $out"; else pass=$((pass + 1)); fi
+# .git can be a file: a repository kept elsewhere has a mark too, and one with a worktree beside it only one.
+git -c init.defaultBranch=main init -q --separate-git-dir "$tmp/elsewhere.git" "$tmp/code/apart"
+git -C "$tmp/code/one" -c user.name=t -c user.email=t@example.com commit -q --no-verify --allow-empty -m init
+git -C "$tmp/code/one" worktree add -q "$tmp/code/one-too" -b too 2>/dev/null
+m=$(mark_of "land_script: $tmp/land.sh")
+expect "the marker names a repository kept elsewhere" "$m" "/elsewhere.git"
+expect "and one with a worktree beside it once" "$(printf '%s\n' "$m" | grep -c 'code/one/.git$')" "1"
+refute "without a landing script there is none" "x$(mark_of 'land_script:')" "repo "
+rm -rf "$tmp/code/one" "$tmp/code/group" "$tmp/code/apart" "$tmp/code/one-too" "$tmp/elsewhere.git"
+printf '%s\n' "$tmp/code" >"$home/roots.txt"
+for good in "- land_script:   # blank" "land_script : \`$tmp/land.sh\`  # mine" "$(printf '\357\273\277')land_script: $tmp/land.sh"; do
+  printf '%s\n' "$good" >"$home/config.md"
+  out=$(bash "$s/start.sh" --until-limit sess-1 2>&1)
+  expect "start with: $good" "$out" "RUN_DIR="
+  case "$good" in
+    *blank) refute "a blank land_script isn't reported" "$out" "LAND_SCRIPT=" ;;
+    *) expect "start says which script it read" "$out" "LAND_SCRIPT=$tmp/land.sh" ;;
+  esac
+  bash "$s/stop.sh" sess-1 >/dev/null 2>&1
+done
+rm -rf "$home/active" "$home/runs"
+printf 'synthetic config\n' >"$home/config.md"
+# A run with usage checks needs a current usage figure. Without one, start refuses, says how to
+# refresh it, and leaves nothing behind: no marker, run folder or lock.
+weekly() { # captured at, percent used
+  printf '{"captured_at":%s,"rate_limits":{"seven_day":{"used_percentage":%s,"resets_at":%s}}}\n' "$1" "$2" "$week_reset" >"$home/usage.json"
+}
+refused() { # label
+  expect "$1: refused" "$out" "NO_USAGE"
+  expect "$1: exits 3" "$rc" "3"
+  refute "$1: no run dir reported" "$out" "RUN_DIR="
+  refute "$1: marks no session" "$(ls "$home")" "active"
+  refute "$1: makes no run folder" "$(ls "$home")" "runs"
+  refute "$1: takes no run lock" "$(ls "$home")" "run.lock"
+}
+weekly $((now - 3 * 3600)) 10
+for flag in "" --run; do
+  out=$(bash "$s/start.sh" $flag sess-1 2>&1); rc=$?
+  refused "start ${flag:-with no flag} on stale usage"
+  expect "stale: says how old" "$out" "minutes old"
+  expect "stale: says to open a terminal session" "$out" "terminal claude session"
+done
+rm "$home/usage.json"
+out=$(bash "$s/start.sh" --run sess-1 2>&1); rc=$?
+refused "start with no usage.json"
+expect "missing: says to open a terminal session" "$out" "terminal claude session"
+# A stop line that can't be read is the config's fault: refreshing usage wouldn't help.
+weekly "$now" 10
+printf -- '- stop_at: lots\n' >"$home/config.md"
+out=$(bash "$s/start.sh" sess-1 2>&1); rc=$?
+refused "start with a bad stop_at"
+expect "bad stop_at: names it" "$out" "correct stop_at in config.md"
+refute "bad stop_at: doesn't blame usage.json" "$out" "terminal claude session"
+printf 'synthetic config\n' >"$home/config.md"
+# An until-limit run never reads usage, so stale data doesn't stop it.
+weekly $((now - 3 * 3600)) 10
+out=$(bash "$s/start.sh" --until-limit sess-1 2>&1); rc=$?
+expect "until-limit starts on stale usage" "$rc $out" "UNTIL_LIMIT=on"
+expect "until-limit on stale usage marks the session" "$(ls "$home/active" 2>&1)" "sess-1"
+# While another run is active, that is the answer, whatever the usage data says.
+expect "another active run is reported before stale usage" "$(bash "$s/start.sh" --run sess-2 2>&1)" "OTHER_RUN_ACTIVE= sess-1"
+bash "$s/stop.sh" sess-1 >/dev/null
+rm -rf "$home/active" "$home/runs"
+weekly "$now" 10
 # Inbox page answers saved by an earlier run are stale; a run starts with none on disk.
 mkdir -p "$home/page-answers/sess-1/answers"
 printf '{}\n' >"$home/page-answers/sess-1/answers/br-old.json"

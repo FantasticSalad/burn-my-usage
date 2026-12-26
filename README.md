@@ -1,89 +1,196 @@
 # Burn My Usage
 
-[![Put spare Claude Code usage to work while you’re away. Come back to built branches and new ideas for your next run. A Claude Code run fixes the lap timer and a pit lane shortcut, then suggests racing a ghost of your best lap.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/terminal.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/terminal.png)
+<p align="center">
+<a href="#install">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/castle-small.png">
+    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/castle.png" alt="A knight holds a torch as a distant trebuchet fires at the burning castle. Never end a week with spare usage. Put spare Claude Code usage to work while you’re away. Come back to built branches and new ideas for your next run. Install for Claude Code.">
+  </picture>
+</a>
+</p>
 
-[Ideas](#ideas) · [Branch review](#branch-review) · [How a run works](#how-a-run-works) · [Before you install](#costs-are-your-responsibility) · [Install](#install) · [Commands](#commands)
+I used to end every week with Claude Code usage left over. Now I make sure I get the most out of it every week.
 
-Run `/burn-my-usage` in Claude Code before you log off. It works through your repos while you’re away and leaves a tested branch for each fix. You decide what to merge.
+**Paste this into Claude Code** to install, then [finish setup](#install).
+
+```text
+/plugin install burn-my-usage --marketplace FantasticSalad/burn-my-usage
+```
+
+[Costs](#costs-are-your-responsibility) · [How it works](#how-it-works) · [Inbox](#your-inbox) · [Commands](#commands)
+
+Run `/burn-my-usage` in Claude Code before you log off. It works through your projects while you’re away.
+
+- It [looks after your code](#no-list-no-problem). It reviews what’s there and fixes what’s broken.
+- It [builds its own ideas](#it-builds-its-own-ideas) for you to try, if you switch that on.
+- It [builds your wishlist](#wish-for-it-in-one-line). One line from you is enough.
+- It [runs the heavy jobs](#too-big-for-a-tuesday) you’d never start in the middle of a week.
+- It [keeps going all week](#burn-the-whole-week), if you tell it to.
+
+Each change gets its own branch. Everything lands in [your inbox](#your-inbox), and you decide what stays.
 
 **Before you run it**, [check paid extra usage](#costs-are-your-responsibility). API users pay for every token.
 
-## Ideas
+## No list? No problem
 
-Say you’ve written a racing game. You asked for a fix to the lap timer. Once the queue is empty, Burn spots that you already save every lap. Why not race your fastest one?
+<p align="center">
+<a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/no-list.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/no-list-small.png">
+    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/no-list.png" alt="Your recipe app lost the flour. A test caught half a cup rounding down to zero. Burn fixes the bug while a knight traps a beetle.">
+  </picture>
+</a>
+</p>
 
-[![Three optional inbox ideas for a racing game. Catch a photo finish, race your own ghost or build the perfect lap.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/ideas.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/ideas.png)
+Say you’ve written a recipe app. A test has been failing since Tuesday because half a cup of flour now rounds down to zero. Burn can find that test, fix the bug and leave the change on a branch for you to try.
 
-Pick **Best lap** and the next run builds it. Ignore the suggestion and it stays an idea.
+It also checks for out-of-date docs, known problems in your dependencies and work you left in a TODO file. If a fix needs your call, it asks first.
 
-*Switchback is a fictional game. These mockups show the optional inbox page. You can make the same decisions locally in `INBOX.md`.*
+## It builds its own ideas
 
-## Branch review
+<p align="center">
+<a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/own-ideas.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/own-ideas-small.png">
+    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/own-ideas.png" alt="Burn’s own idea for your recipe app. Change 4 servings to 12 and the app triples every ingredient. A knight stirs an enormous pot of stew.">
+  </picture>
+</a>
+</p>
 
-The ghost is ready to try. Three new tests failed on the old code and passed on the branch. Can you actually see the ghost in the tunnel? You might want to try a lap before you merge it.
+When there’s nothing left on your list, Burn looks at what your app already does and suggests what could come next. If you let it build small ideas, you can try the new serving sizes before you decide. Each idea sits on its own branch, and one you bin won’t come back.
 
-[![Review the ghost car branch with 84 passing tests and choose Merge, Needs changes, Defer or Bin.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/review.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/review.png)
+Setup asks how many may wait for you across all your projects and suggests three. Choose zero and it only writes its ideas down. Big ideas still need your yes first, as does anything to do with money, logins, security or how your app looks and reads to the public.
 
-**Merge** approves the exact commit you reviewed. The next full run checks it again and merges it locally. You handle the push.
+## Wish for it in one line
 
-## How a run works
+<p align="center">
+<a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/wishlist.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/wishlist-small.png">
+    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/wishlist.png" alt="A raven delivers your wish. Search should forgive typos. Now a search for “spagetti” finds spaghetti.">
+  </picture>
+</a>
+</p>
 
-[![The first run finishes two fixes and suggests a ghost. You choose Best lap. A second run builds and tests it. You review the commit before a later run merges it locally.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/workflow.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/workflow.png)
+Tell Claude Code `wishlist recipe app: search should forgive typos` whenever you think of it. It writes the line down and starts nothing. The next run picks it up. You can try typing “spagetti” on the branch before you merge it.
+
+## Too big for a Tuesday
+
+<p align="center">
+<a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/heavy-jobs.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/heavy-jobs-small.png">
+    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/heavy-jobs.png" alt="Knights assemble a trebuchet. An end-of-week job models ten props in Blender every fortnight, picking up where it left off.">
+  </picture>
+</a>
+</p>
+
+Hand over the heavy ones when you think of them. A job can repeat or run once. Give it a migration, ask for tests on the code that has none or hand it the file nobody dares to open.
+
+### Your own jobs
+
+> add a burn job: model the next ten props in Blender every fortnight, end of the week
+
+Start a run near your weekly reset and it picks up the job if there’s room. There are [twenty-odd jobs to copy](skills/burn-my-usage/job-ideas.md).
+
+<details>
+<summary>When a job runs and how Burn decides whether it fits</summary>
+
+Each job has a repo, a priority, how often it runs and a “Done when”. Only jobs marked **end of week** wait for the last part of your week. By default that’s the 48 hours before your usage resets. If Burn can’t tell when the reset is, it puts the job last.
+
+The first run records what share of your week the job took. Later runs skip it when there isn’t room before your stop line. That estimate needs fresh figures from your status line. An `until-limit` run goes without the estimate.
+
+You set the order. A run can record progress but can’t add a job or change your instructions. Any program a job needs, like Blender, has to be installed already and work from the command line. A job with `repo: none` leaves a report on your machine.
+
+</details>
+
+## Burn the whole week
+
+<p align="center">
+<a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/burn-week.png">
+  <picture>
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/burn-week-small.png">
+    <img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/burn-week.png" alt="Hit the 5-hour limit? Burn waits for the reset, then carries on. A knight sits by a campfire at night next to a large hourglass, with the castle still burning across the lake.">
+  </picture>
+</a>
+</p>
+
+Type `BURN THE WEEK` and read the warning. Confirm within ten minutes and Burn starts a watcher on your
+computer. It does one run after another, waits out each 5-hour limit and carries on while there’s work left.
+You can close the original session. Leave the computer on and awake.
+
+This can use the rest of your week, including what you’d have had in the Claude apps. **Turn paid extra usage
+off first.** If the weekly limit interrupts a job, finishing it can use some of the new week’s allowance.
+
+<details>
+<summary>What the watcher checks and when it stops</summary>
+
+- **Nothing starts on the first phrase.** It goes ahead only when you type `YES BURN THE WEEK` in the same session.
+- **It checks for paid usage.** Claude Code tells the watcher whether paid extra usage is on, how much of each
+  limit is gone and when it resets. If paid usage is on, a session would pay by API key or those figures don’t
+  come, it ends the session and says why. The first reply comes before that check.
+- **It stops** when the weekly limit is used up or resets, when there’s nothing left to do, or after three
+  sessions in a row that end within ten minutes. `/burn-my-usage stop` gives the run an hour to finish the item in
+  hand. `/burn-my-usage status` says how it’s going or how it ended.
+- **It picks up where it left off.** If a session crashes or drops, the watcher carries the same one on. It
+  doesn’t survive a restart. Type the phrase again and it goes back to the run it was on.
+- **The usual rules apply.** Each change still waits on its own branch for you, and your limit on open branches holds.
+
+This is new. It has been tested against simulated limits, so look in on your first one.
+
+</details>
+
+## How it works
+
+[![Friday evening, you start a run. Overnight, Burn builds and tests the changes. On Saturday morning, you choose what to keep.](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/how-it-works.png)](https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/how-it-works.png)
+
+Start a run before dinner and leave the machine awake. Burn works on a separate branch for each change and runs the tests. By default it aims to stop at 90% of your weekly limit. When you’re back, try each change and keep it, send it back or bin it.
 
 <details>
 <summary>How Burn chooses work, checks changes and paces usage</summary>
 
-- **Works out what to do.** In order: answers you gave in the inbox, your wishlist (things
-  you jotted down during the week), [your own jobs](#your-own-jobs), each repo's own TODO and roadmap docs, issues you've
-  labelled (optional), then health checks: failing tests, lint and type errors, known
-  vulnerabilities, docs that no longer match the code. Once a month it also reviews every
-  commit that reached each repo's default branch for security flaws, whoever made it.
-- **One branch per item,** named `burn/<date>-<item>`, in the repo's own style. New tests are
-  checked to fail on the old code and pass on the new. Each change gets a hostile review
-  before it's committed.
-- **Asks instead of guessing.** Anything touching security trade-offs, auth, money, public
-  copy, APIs other code depends on, or production becomes a card in your inbox, with options,
-  a recommendation, and what happens if you never answer.
-- **Paces itself against your weekly limit** and stops at a line you choose (90% by
-  default), to leave headroom for the rest of
-  the week.
-- **Learns.** Each run writes down what went wrong in its own process, and the next run
-  reads it.
+- **Choosing work.** Burn starts with your inbox answers. It checks your wishlist, [your own jobs](#your-own-jobs), each repo’s plans, issues you’ve labelled if enabled, and the health of your code. Your priorities affect the order. Once a month it also reviews the commits that reached each repo’s default branch for security flaws.
+- **Checking changes.** Each branch has a name like `burn/<date>-<item>`. Burn checks that new regression tests fail on the old code and pass on the new. It reviews each change before committing.
+- **Asking first.** Security trade-offs, logins, money, public copy, APIs other code depends on and production changes go in your inbox with a recommendation and what happens if you never answer.
+- **Leaving headroom.** Choose a stop line in setup. Usage is sampled, so a run can go past it.
+- **Learning.** Each run writes down what went wrong in its own process, and the next run reads it.
 
 </details>
 
-## Your own jobs
+## Your inbox
 
-Some work never makes a wishlist, because it's never finished. Ten more forest props. The test that
-fails one time in thirty. The next folder of a move you started in March. Tell Burn once:
+Every run ends here. **Ideas** has a suggestion for when your hands are covered in dough. **Review** has the new serving sizes ready to try. You might have a question about half an egg.
 
-> add a burn job: build the next ten props in docs/props.md with Blender, every fortnight, end of the week
+<p align="center">
+  <a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/inbox-ideas.png"><img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/inbox-ideas.png" width="414" alt="Ideas on a phone. Read the steps out loud needs permission to use the microphone. Choose Yes, Later, No or Write an answer."></a><a href="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/inbox.png"><img src="https://raw.githubusercontent.com/FantasticSalad/burn-my-usage/main/docs/visuals/inbox.png" width="414" alt="Review on a phone. Cook for 12 instead of 4 has been tested locally. Approve the displayed commit, request changes, defer or bin it."></a>
+</p>
 
-Each job has a repo, how often, a priority and a "Done when". Mark a big one **end of week** and it
-waits until your weekly limit is about to reset, then uses what's left over. The first run writes
-down what share of your week it took, and later runs skip it when there isn't room. That needs the
-usage figures from your status line; an `until-limit` run goes without them and just takes your order.
+*The screenshots use the real inbox layout. The recipe app, its cards and its numbers are made up.*
 
-Jobs run in your order and land on branches, like everything else. Runs can't add or change one. There are
-[twenty-odd to copy](skills/burn-my-usage/job-ideas.md), from Blender models and playtest bots to
-translations and tests that can't fail. A program a job needs has to be installed already and work
-from the command line.
+**Approve merge** applies to the exact commit you reviewed. The next full run checks it again and merges it locally. You do the push unless you’ve configured [a landing script of your own](skills/burn-my-usage/setup.md#8-optional). Tap **Needs changes** to say what to fix.
+
+A few minutes here most days keeps it busy. By default, three ordinary branches waiting for review put new work in that repo on hold. Burn’s own ideas have a separate limit.
+
+<details>
+<summary>Set up the inbox page or keep everything local</summary>
+
+Setup offers to make a private page on claude.ai and pin it there and in the Claude desktop app. Open it from the pin before your first run. You can also let Burn open it in your browser when you start a run with cards waiting.
+
+Card text is stored on claude.ai if you use the page. If you’d rather keep the cards on your computer, you can make the same decisions in `INBOX.md`.
+
+Already have a page? Updating the plugin leaves it as it was. Ask Claude Code to [update the existing page at the same URL](skills/burn-my-usage/setup.md) to get the new phone layout.
+
+</details>
 
 ## What it never does
 
-- Commit to, push or merge your default branch. Merges happen only for branches you ticked
-  Merge on, and stay local until you push.
-- Deploy, publish a package, open or comment on PRs and issues, send messages, or reach other
-  machines over ssh.
-- Read or write secrets, change CI workflows, git hooks or agent settings, or touch
-  your uncommitted work.
+- Commit straight to your default branch or merge a change you haven’t approved.
+- Deploy, publish a package, open or comment on PRs and issues, or send messages on your behalf.
+- Read or write secrets, change CI workflows, Git hooks or agent settings, or touch your uncommitted work.
 - Delete folders recursively, except its own `runs/` and `worktrees/` folders.
-- Ask you anything mid-run. Nobody's there to answer, so questions go in the inbox.
+- Ask you anything mid-run. Nobody’s there to answer, so questions go in the inbox.
 
-These rules are in the skill, and the ones that matter most are also **enforced by a hook**
-that refuses the action before it runs. The hook only acts in the session that started a
-run; everywhere else it returns immediately. It's a seatbelt against mistakes, not a sandbox:
-[SECURITY.md](SECURITY.md) says exactly what it catches and what it can't.
+The skill sets these rules. A hook also refuses many of these actions before they run. It acts in the session that started a run. [SECURITY.md](SECURITY.md) explains what it catches and where its limits are.
 
 ## Costs are your responsibility
 
@@ -95,8 +202,8 @@ Check two things before you set it up:
 - **Paid extra usage is off** in claude.ai Settings > Usage, or capped at an amount you're
   happy to pay. With it on, Claude Code keeps going past your weekly limit and bills you.
 
-The stop line works from sampled usage figures, so a run can overshoot it, and BURN IT ALL
-takes a run to 100% of your limit on purpose. Your billing settings are the only reliable
+The stop line works from sampled usage figures, so a run can overshoot it. BURN IT ALL and
+BURN THE WEEK go to 100% of your limit on purpose. Your billing settings are the only reliable
 money boundary.
 
 Burn My Usage is provided as is, without warranty of any kind (see [LICENSE](LICENSE)). You
@@ -121,14 +228,32 @@ These instructions cover Claude Code. [Codex support is experimental](#codex-pac
 
 ## Install
 
+**1. Install the plugin.** If you used the command at the top, skip to step 2.
+
+New to Claude Code? [Start here](https://code.claude.com/docs/en/quickstart) and check the [requirements](#requirements).
+
+Open a terminal, type `claude` and press Enter. Use the copy button to get
+the whole line below. Paste it at the Claude Code prompt and press Enter.
+
 ```text
-/plugin marketplace add FantasticSalad/burn-my-usage
-/plugin install burn-my-usage@burn-my-usage
+/plugin install burn-my-usage --marketplace FantasticSalad/burn-my-usage
+```
+
+This [adds the marketplace and installs the plugin](https://code.claude.com/docs/en/plugins/install#add-a-marketplace-and-install-in-one-command).
+If asked, choose **Install for you** (user scope) to use it across your projects.
+
+**2. Set it up.** [Check paid extra usage](#costs-are-your-responsibility) first. API users pay for every token.
+Then paste this into the same Claude Code session and press Enter.
+
+```text
 /burn-my-usage setup
 ```
 
+If Claude Code doesn’t recognise the command, run `/reload-plugins` and try again.
+
 Setup takes a few minutes. It asks where your repos are, which to skip, whether to push
-branches, and where your usage line is. It may change two things in `~/.claude/settings.json`,
+branches, and where your usage line is. It also makes [your inbox](#your-inbox), if you want the
+page. It may change two things in `~/.claude/settings.json`,
 each shown to you first and only with your yes:
 
 - a `statusLine` command, so runs can see your weekly usage (your own status line keeps
@@ -143,13 +268,14 @@ rather than their shared parent folder.
 
 ## Running it
 
-See what a run would do, without changing anything:
+Start with a dry run. It shows the queue and saves a plan without changing your repos or inbox.
 
 ```text
 /burn-my-usage plan
 ```
 
-Start a real run before you walk away:
+For a real run, open a terminal in your code folder. Start Claude Code in auto mode and
+give it access to your burn home.
 
 ```bash
 cd ~/code
@@ -204,22 +330,28 @@ Code carrying on by itself after the limit resets, whichever comes first.
 
 ## Your week with it
 
-1. **During the week**, jot a line in `~/.burn-my-usage/wishlist.md` or tell Claude Code “wishlist Switchback: stop the lap timer while the game is paused”.
+1. **During the week**, jot a line in `~/.burn-my-usage/wishlist.md` or tell Claude Code “wishlist recipe app: search should forgive typos”.
 2. **Before you log off**, start a run and leave the machine awake. The report opens with **Next for you** so you can see which decisions are holding things up.
-3. **When you’re back**, open `~/.burn-my-usage/INBOX.md` or the optional inbox page. Pick any [ideas](#ideas) you want built and [review the branches](#branch-review) separately.
-4. **The next full run** merges what you approved locally, fixes what you sent back and builds what your decisions unblocked. `/burn-my-usage inbox` processes answers without starting a run.
+3. **When you’re back**, open [your inbox](#your-inbox). Try the finished work, then keep it, send it back or bin it. Say yes to any ideas you want built.
+4. **The next full run** merges what you approved locally, or lands it with your landing script, fixes what you sent back and builds what your decisions unblocked. `/burn-my-usage inbox` processes answers without starting a run.
 
 Keep the burn home in a local folder. It holds each item's live git worktree, a Git bundle of
 every branch (the full history of private repos) and a usage file rewritten on every status
 line refresh, so a synced folder uploads all of that and can hold files open: on a OneDrive
 burn home, worktree cleanup failed and left folders to delete by hand.
 
-**Answering from your phone.** In Claude Code, setup can publish an inbox page: a private
-page on claude.ai with the same cards, where each answer is one tap. A run adds and updates
-cards there but can't answer them, and approving a branch approves the exact commit shown.
-Ideas wear a tier flag (easy yes, quick call, think first) so you can sort them in
-seconds, and say yes to all the easy ones at once. It is optional and off by default,
-because card text is then stored on claude.ai; `INBOX.md` stays the record either way. The wishlist is still a local file.
+**The inbox page.** Setup recommends it and asks first, because card text is then stored on
+claude.ai; `INBOX.md` stays the record either way. A run adds and updates cards there but can't
+answer them. Ideas wear a tier flag (easy yes, quick call, think first) so you can sort them in
+seconds, and say yes to all the easy ones at once. To pin it by hand, open it on claude.ai and pick
+**Pin to sidebar** in its three-dot menu. You can answer from a phone too: if the app there doesn't
+show your pins, open the page in the phone's browser and add it to the home screen. The wishlist is
+still a local file.
+
+`open_inbox: yes` in config.md opens the page when you start a run, or type `/burn-my-usage inbox`, and
+cards are waiting. That's at most once in six hours, and never when a run ends. `notify: yes` sends one notification when a run ends,
+saying how many cards wait. Both are off until you say yes. If you set Burn up before these existed,
+run `/burn-my-usage setup` again.
 
 ## Commands
 
@@ -233,8 +365,9 @@ because card text is then stored on claude.ai; `INBOX.md` stays the record eithe
 | `/burn-my-usage inbox` | Process your answers only |
 | `/burn-my-usage wish <text>` | Add one line to your wishlist, as "wishlist <text>" does; starts nothing |
 | `/burn-my-usage job <text>` | Add one of [your own jobs](#your-own-jobs); with no text, list them; starts nothing |
-| `/burn-my-usage status` | Usage left, open branches, inbox counts |
-| `/burn-my-usage stop` | End the run in this session |
+| `/burn-my-usage status` | Usage left, open branches, inbox counts, and how [the whole week](#burn-the-whole-week) is going |
+| `/burn-my-usage stop` | End the run in this session, or BURN THE WEEK if it's on |
+| `BURN THE WEEK` | Asks you to confirm, then [keeps running](#burn-the-whole-week) until your weekly limit is used up or there’s nothing left to do |
 
 ## Files
 
@@ -248,27 +381,27 @@ Everything lives in `~/.burn-my-usage` (or `$BURN_MY_USAGE_HOME`):
 | `INBOX.md` | both | cards from the run; your ticks and notes |
 | `recurring.md` | both | recurring checks you switch on or off; runs update their dates |
 | `lessons.md` | runs | what your runs learned |
-| `ideas.md` | runs | ideas for later, never built without you |
+| `ideas.md` | runs | ideas for later; `build_ideas` in config.md says how many small ones may be built and waiting for you at once |
 | `runs/<date>/` | runs | each run's queue and log |
-| `guard-deny.txt` | you | extra command patterns to refuse, such as your deploy script |
+| `guard-deny.txt` | you | extra command patterns to refuse, such as your deploy script; `read-ok:` in front of one still allows plain git reads |
 | `usage.json` | status line | your plan's usage, for pacing |
 
 ## Questions
 
-**Will it cost me money?** Not on a subscription, with extra usage disabled. Sampled usage is not a hard spend cap. On API billing, yes; setup warns you.
+**Will it cost me money?** [Check your billing settings](#costs-are-your-responsibility) before your first run.
+API use is billed per token. On a subscription, turn off paid extra usage if you want to stay within your allowance.
 
-**Will it push to main?** No. The hook checks push policy and refuses any push that isn't a `burn/` branch, and any
-force push.
+**Will it push to main?** Only if you set `land_script` to a script of your own that pushes
+approved changes. Otherwise merges stay local and you handle the push.
 
-**What about public repos?** New installations keep branches local. Opted-in private mode pushes only to verified private origins. On a
-public repo a pushed branch is visible to everyone, so they stay local.
+**What about public repos?** New installations keep branches local. Private mode pushes only to
+verified private origins. Choosing `all` also allows pushes to public repos, where anyone can see the branch.
 
 **What if I'm using the machine when it runs?** Don't start a run in repos you're actively
 editing. It won't touch uncommitted work, but two people on one branch is still a bad idea.
 
-**Why markdown for the inbox and not an app?** It works in any editor, syncs with anything,
-and diffs cleanly in git. The optional inbox page sits on top of it for one-tap answers; the
-file is still what a run writes first.
+**Why Markdown for the inbox?** You can open it in any editor and see what changed.
+Burn writes the file first, even when you’ve set up the page for one-tap answers.
 
 ## Development
 
@@ -301,12 +434,28 @@ installation guide includes a read-only discovery/trust diagnostic.
 
 ### Tests
 
+<details>
+<summary>Local tests, manifest checks and the optional live run</summary>
+
 ```bash
 bash tests/run-all.sh
 ```
 
 Core tests use bash, git, sed and awk. Optional release and Codex tests need Node 18+; CI runs
 both on Linux, Windows (Git Bash) and macOS with the system bash 3.2.
+
+After changing the guard or its tests, show the tests can fail:
+
+```bash
+bash tests/mutate.sh edits.txt
+```
+
+`edits.txt` lists breaks to make, each a `file:`, the exact text to replace (`from:`) and what
+to put there (`to:`). Each break gets its own copy of the tree next to an unbroken one, every
+suite that tests the guard runs in both, and the output says how many new failures each break caused. It exits
+1 if a break caused none, and 2, running nothing, if a `from:` isn't in its file exactly once.
+The top of `tests/mutate.sh` has the format and options. Each copy takes as long as those
+suites do (minutes on Windows), so keep the list short or name one suite.
 
 `claude plugin validate . --strict` checks the manifests. `evals/` holds `claude plugin
 eval` cases for whether the skill triggers when it should.
@@ -323,6 +472,8 @@ It makes no model calls, needs Node 18+, and never searches a native history sto
 [SECURITY.md](SECURITY.md) has the threat model and the decision log. [docs/DESIGN.md](docs/DESIGN.md)
 explains how the pieces fit and why.
 
+</details>
+
 MIT licence: see [LICENSE](LICENSE).
 
 ## Isolation, recovery and commit checks
@@ -338,43 +489,70 @@ alone.
 
 ## Configuration defaults
 
-Config lives at ~/.burn-my-usage/config.md, moved by BURN_MY_USAGE_HOME. Setup must confirm
-roots and write matching absolute roots.txt; there is no implicit repository permission.
-New defaults: stop_at 90 (strictly between 0 and 100), default_mode run, push_branches never,
-max_open_branches 3, require_guard yes, ideas yes, issues off, burn_label burn-ok,
-trusted_issue_authors empty.
-High/low/skip lists and run notes start empty. Existing values are never overwritten.
-Push choices are never, private and all; only origin is supported. Private mode verifies
-the single effective push URL with gh and refuses public or unknown visibility. Multiple
-push destinations are refused. File-tool writes and literal redirects use canonical paths;
-paths containing parent traversal are refused.
+Setup writes the folders you approve to `roots.txt` and keeps your existing settings in
+`~/.burn-my-usage/config.md`. Set `BURN_MY_USAGE_HOME` to use a different local folder.
 
-recurring.md holds enabled checks, cadences and dates (dependencies, secrets, loose ends and CI
-weekly; a security review of new commits and a docs check every 28 days; all on). A seventh check
-ships off: it reads your mail, through a connector you already have, for replies you owe or are
-waiting on, and compares it with files for matters you track. It changes nothing in your mail or
-online. Read SECURITY_DECISIONS.md before you switch it on. Setup copies recurring.md once, so an
-update to the plugin doesn't change your copy. 0.2.15 rewrote section 2 (secrets), one line of
-section 6 and section 7 (mail): copy them over yours, keeping your **Status**, dates, **Here** and
-section 6's table.
-The docs check
-measures what agents load at startup and every Markdown file against the budgets in
-docs/DOCS-BUDGET.md with scripts/docs-budget.sh, which is read-only.
-Optional guard-deny.txt adds command patterns; guard-allow-mcp.txt contains exact
-user-reviewed tool names, one per line, and `tool field=value` limits a tool to one value of a
-field it requires (one document's id, say; repeat the line for a second); guard-allow-ssh.txt lists ssh hosts, one per line exactly as typed
-after `ssh`, that a run may reach with session-only options (a remote shell on that host:
-list only hosts whose changes you accept going unreviewed). A run can't edit any of them. statusline-next preserves the previous status-line command.
-usage.json, usage/, active/, run.lock/, owned/, runs/ and guard.log are runtime state. No credential values
-are requested by the plugin.
+| Setting | Default | What it controls |
+|---|---|---|
+| `default_mode` | `run` | A normal run uses your stop line. [Until the limit](#until-the-limit-vs-code-or-any-client-without-the-status-line) works without one. |
+| `stop_at` | `90` | Percentage of the weekly limit, above 0 and below 100 |
+| `end_of_week` | `48` | Hours before reset when end-of-week jobs can start |
+| `ideas` | `yes` | Suggest ideas when the queue is empty |
+| `build_ideas` | `0` | Small ideas that can be built and waiting across all repos. Setup suggests three. |
+| `max_open_branches` | `3` | Other branches awaiting review per repo |
+| `open_inbox` | `no` | Open the page with cards waiting when you start a run or ask for your inbox |
+| `notify` | `no` | Send one notification when a run ends |
+| `push_branches` | `never` | Keep branches local, push to verified private repos (`private`) or allow public repos too (`all`) |
+| `land_script` | Empty | Your own script to land and push approved changes |
+| `require_guard` | `yes` | Limit an unguarded run to writing briefs |
+| `issues` | `off` | Include labelled issues by you or a trusted author |
+| `burn_label` | `burn-ok` | Label for issues Burn can pick up |
+| `trusted_issue_authors` | Empty | Other GitHub users whose issues Burn can pick up |
+
+<details>
+<summary>Repo lists, recurring checks and optional guard settings</summary>
+
+The high, low and skip lists and run notes start empty. Pushes use `origin` only. Private mode
+checks the effective push URL with `gh` and refuses public or unknown visibility. Burn refuses
+multiple push destinations. The guard checks canonical paths for file writes and literal
+redirects and refuses paths with parent traversal.
+
+**Recurring checks.** `recurring.md` holds the checks, how often they run and when they last ran.
+Dependencies, secrets, loose ends and CI run weekly. A security review of new commits and a docs
+check run every 28 days. The docs check uses `scripts/docs-budget.sh` to compare startup files and
+Markdown files with the limits in `docs/DOCS-BUDGET.md`.
+
+A seventh check is off by default. It uses a mail connector you already have to find replies you
+owe or are waiting on and compares them with files for matters you track. It changes nothing in
+your mail or online. Read [the decision record](SECURITY_DECISIONS.md) before switching it on.
+
+Setup copies `recurring.md` once. If your copy predates 0.2.15, update sections 2 and 7 and the
+changed line of section 6. Keep your **Status**, dates, **Here** and the table in section 6.
+
+**Optional guard settings.** A run can’t edit these files.
+
+- `guard-deny.txt` adds a command pattern per line. A pattern like `read-ok: deploy\.sh` still
+  allows plain `git show`, `git diff`, `git log` and `git grep` reads.
+- `guard-allow-mcp.txt` names tools you’ve reviewed, one per line. Use `tool field=value` to
+  limit a required field to one value, such as a document ID. Repeat the line for another value.
+- `guard-allow-ssh.txt` lists hosts a run can reach with session-only options, one per line as
+  typed after `ssh`. This grants a remote shell. List only hosts where you accept unreviewed changes.
+
+`statusline-next` preserves the previous status line command. Burn keeps runtime state in
+`usage.json`, `usage/`, `active/`, `run.lock/`, `owned/`, `runs/`, `week/` and `guard.log`.
+The plugin never asks for credential values.
+
+</details>
 
 ## Runtime and cost limits
 
 The published release supports Claude Code only. The shared workflow and experimental Codex
 adapter in this development tree do not establish native Codex runtime support; the remaining
 checks are listed in [host architecture](docs/HOST-ARCHITECTURE.md). claude.ai is unsupported.
-Fresh usage is required for unattended changes. Missing/stale data means save a handoff
-and stop, including in headless sessions. Disable paid extra usage or use provider-side
+Fresh usage is required for unattended changes. With missing or stale data a run with a stop line
+won't start: open a terminal `claude` session, send one message to refresh it, and start again.
+If the data goes stale mid-run, the run saves a handoff and stops, including in headless
+sessions. An until-limit run needs no usage data. Disable paid extra usage or use provider-side
 caps: a percentage sample cannot guarantee no overage. Pushing can consume CI minutes.
 The Claude hook uses onFailure: block; a missing or crashing script can block normal sessions,
 until the user repairs or disables the plugin. Setup shows any setting change first.

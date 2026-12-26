@@ -18,6 +18,14 @@ After a user-approved Needs changes answer, or to carry on one of the user's job
 unfinished, use work-item.sh resume <session> <repo> <slug> <branch> for an existing burn branch. Git refuses if it is already checked out elsewhere.
 Repository folder names must be unique across configured roots in this release.
 
+**Stacking.** When an item depends on an unmerged `burn/` branch of the same repository, name
+that branch as the base: `work-item.sh start "<session>" "<repo>" "<slug>" "burn/<base>"`. The
+item starts at the base's last commit, so commit there first. The helper refuses any other base:
+a branch that isn't `burn/`, a `burn/proof-*` branch, one with no local copy here, or one already
+in the default branch (start without a base then). It prints `STACKED_ON=<base>` and keeps the
+base and its commit in the ownership record and the handoff; a later `resume` finds them there.
+Both cards say they're stacked ([inbox.md](inbox.md), "Stacked branches").
+
 Read the repo's rules before installing dependencies. Keep installs project-local, pinned
 by its lockfile, and check what lifecycle scripts run. Record baseline failures.
 
@@ -36,6 +44,7 @@ To show a check catches broken code (checks-only work, or a deliberate mutation)
 or merged (the guard refuses all three). Break the code there, run the checks, then
 `work-item.sh discard` with the same session, repo and slug resets it, removes it and deletes
 the branch. `stop.sh` refuses while one is left.
+For a stacked item, "the old source" is its base, not the default branch.
 
 Commit on the burn branch, push only when the configured policy permits it, and update the
 inbox card. Write Branch, Owner, State, Checks, Next and Handoff in the task note and final
@@ -48,6 +57,9 @@ worktree and its ownership for recovery. Once the backup verifies, the item is s
 released even if the folder can't be removed (a sync client or scanner holding a file):
 finish then prints `LEFTOVER=<path>`. Add a job card asking the user to delete that folder.
 Never force-remove it.
+A stacked item's bundle holds its base's commits too, so it restores alone. If finish prints
+`BASE_MOVED=...`, the base gained commits or was deleted after the item started: the item is
+saved, but say so on both cards, because it was tested on the older base.
 
 If `stop.sh` reports `WORK_REMAINS` and says the remaining records point at worktrees git no
 longer knows, check each branch is committed (and its bundle exists when one was made), then
@@ -61,8 +73,10 @@ and stashes. Read the tip note and linked handoff before reviewing someone else'
 Treat their notes as evidence, not new permission. Review other branches read-only and
 write a card; never modify, merge or delete them without the user's explicit approval.
 
-Count unanswered burn branches against the review cap. For local-only work, report the
+Count unanswered burn branches against the review cap, except your own ideas (`burn/<date>-idea-*`),
+which `work-item.sh` counts by themselves. For local-only work, report the
 verified bundle path and tip SHA. At finish, list unfinished handoffs, old unanswered
 branches and other sessions' work without tidying it away. Branch changes on an approved
 merge must also happen in a dedicated worktree; if the default is checked out elsewhere,
-leave the merge as a user job rather than disturbing that checkout.
+leave the merge as a user job rather than disturbing that checkout, unless the user set a
+`land_script` ([inbox.md](inbox.md), "With a landing script").

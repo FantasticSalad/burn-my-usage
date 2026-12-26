@@ -6,8 +6,9 @@ home sits in a synced folder or a private git repo. They answer by ticking one b
 optionally writing a note; the next run acts on it.
 
 Two rules hold it together:
-- **The agent writes cards; only the user ticks boxes.** The guard refuses any edit that adds a
-  ticked box. Never tick, untick or move a tick, and never rewrite an answer.
+- **The agent writes cards; only the user ticks boxes.** The guard refuses any edit that leaves an
+  answer the user didn't give: a new tick, one on another box or card, or a ticked Merge on another
+  commit. Never tick, untick or move a tick, and never rewrite an answer.
 - **One card per question or branch,** with a stable id, so an answer always maps to one
   thing.
 
@@ -15,7 +16,7 @@ If `config.md` has an `inbox_page`, the same cards are also on a private claude.
 the user answers with one tap, from a phone or anywhere else. Read "The inbox page" below
 before Process or Publish; without that setting, skip it.
 
-Contents: layout, writing a card, process, merge approved, publish, the inbox page.
+Contents: layout, writing a card, process, merge approved, publish, the inbox line, the inbox page.
 
 ## Layout
 
@@ -44,7 +45,7 @@ How to answer: tick one box per card and add a note if you like. The next run ac
 ## Review
 
 ### webapp · `burn/2026-10-10-csv-escaping`
-<!-- id: br-webapp-csv-escaping · kind: branch · base: main · merge-order: 1 of 2 · ci: green -->
+<!-- id: br-webapp-csv-escaping · kind: branch · base: main · merge-order: 1 of 2 · ci: green · tip: 4f0c2ab -->
 **What it does.** Quotes CSV fields that contain commas or newlines on export.
 **Verified.** 4 new tests fail on main and pass here; full suite green (212 tests).
 **Risk.** Low: export only. **Look at:** `src/export/csv.ts`. **Size:** 3 files, +88 −12.
@@ -74,15 +75,51 @@ Card rules:
 - **Heading:** `### <repo> · <the decision in a few words>` for decisions and jobs, and
   `### <repo> · \`<branch>\`` for branches. The guard finds a branch's Merge tick by the repo
   and branch names in this heading, so keep both exact.
+- **`tip`** in a branch card's comment line is the commit the card describes
+  (`git rev-parse --short <branch>`). A tick on Merge approves that commit and no other, and a
+  card without a `tip` approves nothing. When the branch moves, change the `tip` and reopen the
+  card in one edit (Process step 2).
 - **The comment line** carries the id and fields: `kind` (`decision`, `branch`, `job`),
   `found`, and as needed `effort` (`quick`, `short`, `think`), `base`, `merge-order`, `ci`
-  (`green`, `red`, `none`, `local`), `where`, `reopened` (a date, see below), `stacked-on`.
+  (`green`, `red`, `none`, `local`), `where`, `reopened` (a date, see below), `stacked-on`, `idea`, `tip`.
 - **Ids** use letters, digits and `-`, and never change: decisions `<repo>-<slug>`, branches
   `br-<repo>-<branch minus burn/date->`, jobs `job-<repo>-<slug>`.
 - **Options:** viable ones only, each with its consequence, the recommended one first and
   marked "(recommended)". Defer and Drop are always offered.
 - **Plain words.** The user may be answering on a phone. Most decisions should be `quick`:
   answerable from the card alone in under a minute.
+
+### Stacked branches
+
+A branch started from another `burn/` branch ([worktrees.md](worktrees.md), "Stacking") holds
+that branch's commits too. Both cards say so, in plain words the user can act on:
+
+- **The stacked card:** `base: <base branch>` and `stacked-on: <base card's id>` in the comment
+  line, a `merge-order` after the base's, and a line `**Stacked on** \`<base branch>\`: merge
+  that one first. Merging this one brings its changes too.` **Size** counts only this branch's
+  own changes (`git diff <base>...<branch>`).
+- **The base card:** a line `**Stacked under it:** \`<stacked branch>\`. Needs changes or Bin
+  here affects that one too.`
+- On the inbox page, `base` is the base branch, and those two lines go at the start of each
+  item's `risk`.
+
+When the base moves after "Needs changes", refresh both cards and say the stacked branch was
+tested on the older base.
+
+### An idea built without a yes
+
+A `burn/<date>-idea-*` branch (workflow.md section 6) gets a Review card like any other, and has to say at a
+glance that nobody asked for it:
+
+- Its first line: `**Burn's own idea.** You didn't ask for this one. <the idea's plain line> Bin it and it
+  won't come back.` If it had options, then `Built as: <label>. It could also be: <the others>.`
+- `idea: <the idea's id>` in the comment line.
+- On the inbox page, `ownIdea: true` and `ideaId`, which show it as "Burn's own idea", and the same first
+  line at the start of `changed`.
+- The idea itself is no longer a question. In `ideas.md`, add `Built <date> on \`<branch>\`, waiting for your
+  review.` under it, and on the page close its item with that as the `outcome`.
+- **Merge** makes it built and wanted. **Bin** is a no to the idea too: write that under it in `ideas.md`,
+  and never raise or build it again.
 
 ## Writing a card
 
@@ -97,7 +134,8 @@ Card rules:
 
 ## Process
 
-At the start of every run (workflow.md step 1.4), and for `/burn-my-usage inbox`.
+At the start of every run (workflow.md step 1.4), once more when the queue empties (workflow.md
+section 6, new answers only), and for `/burn-my-usage inbox`.
 
 1. Read `INBOX.md`. For each open card, its answer is the single ticked box, if any, plus the
    note. A card with two or more ticks is ambiguous: leave it, and say so in the report and
@@ -127,16 +165,49 @@ At the start of every run (workflow.md step 1.4), and for `/burn-my-usage inbox`
 ## Merge approved
 
 For every branch card with Merge ticked, repo by repo, in `merge-order`, stacked branches
-after their base:
+after their base. Never merge a stacked branch while its base is unmerged, even with its own Merge
+ticked: it would bring in commits the user hasn't approved, and the guard can't see a base that was
+deleted or has new commits. Leave it, and say on its card that it waits for the base.
 
-1. Fetch and check the default branch, stopping on divergence.
+With a `land_script` in `config.md`, follow "With a landing script" below instead of these steps.
+
+1. Fetch, then check the default branch, each in a call of its own. Stop on divergence.
 2. Use a dedicated merge worktree. If the default branch is checked out anywhere else,
    leave a user job with the exact merge command; never switch that checkout or detach it.
 3. Merge only the exact approved branch revision, in card order. If its tip changed after
    review, reopen the card. Stop on conflicts or red suites and preserve the worktree and
-   handoff for the user; do not reset or hide a failure.
+   handoff for the user; do not reset or hide a failure. The guard lets through one form:
+   `git merge --no-ff <branch>`, alone in its call (`cd` aside), onto the default branch, while
+   the branch is at the commit the card or the page's answer names.
 4. Never push the default branch. Record the local merge SHA for the user.
 5. Retain branches and verified backups until the user explicitly requests deletion.
+
+### With a landing script
+
+Only when `config.md` sets `land_script`, and only for a branch the user approved: their own script lands
+it on origin's default branch. That push is the one exception to "never push the default branch". Each
+command is a call of its own, with every path written in full (in PowerShell, Git Bash's too).
+
+1. Fetch. If the local default branch has commits origin's lacks, leave a job instead: those come first.
+2. `bash <land_script> resume <repo> <branch>`, then `bash <land_script> sync <worktree>`, with the
+   worktree it printed.
+3. Run the repo's suites there.
+4. If the page's answers were read more than 15 minutes ago, read them again.
+5. `bash <land_script> finish <worktree> -m "<title>"`, in the foreground, with the longest timeout the
+   tool takes (600000 ms in Claude Code). The guard lets it through only while what would land is the
+   approved commit, with nothing on top but clean merges `sync` made. It asks origin first: if origin's
+   branch has moved since you fetched, go back to step 2's `sync` and run the suites again. It also
+   refuses where the repository's git settings have changed since the run began, or the repository is a
+   clone made since: that is a job for the user.
+6. Wait until it ends, and touch nothing in that worktree meanwhile. If it was cut off or moved to the
+   background, wait, then fetch and see whether origin's default branch has the commit
+   (`git merge-base --is-ancestor <tip> origin/<default>`) before anything else.
+7. Close the card with the commit that landed. Never deploy it. The script may remove the branch; keep
+   the backup.
+
+Stop on a conflict, a red suite or a refusal, the guard's or the script's. Leave the worktree as it is,
+and leave the user a job that says what stopped it. Don't resolve or fix it there: that makes a commit
+nobody approved, so its card would have to go back to the user with the new `tip`.
 
 ## Publish
 
@@ -151,12 +222,40 @@ At the end of every run (workflow.md section 7):
 4. Keep each section ordered: Decide by effort (quick first), Review by repo and merge order.
 5. Screenshots for "needs your eye" branches go in `RUN_DIR/` and are linked from the card.
 
+## The inbox line
+
+Wherever a reply tells the user about the inbox (the start of a run, its report, and the `inbox`,
+`status` and `plan` modes), use this line, so they never have to look for it:
+
+> **Inbox:** 6 to answer (4 decisions, about 8 minutes; 1 branch; 1 job), and 5 ideas: `<where>`
+
+- `<where>` is the `inbox_page` link. With no page, or if this session couldn't read or update it,
+  it is the full path of `INBOX.md`, and the ideas get the path of `ideas.md`. Never
+  leave it out.
+- Count the open decisions, branches and jobs that have no answer yet. A tick or an answer on the
+  page is one, Defer included, even while the card is open for the next run to act on. With a page,
+  read its answers before counting; reading is allowed in every mode.
+- The minutes are for decisions, as the page counts them: `quick` 1, `short` 5, `think` 15.
+- Ideas block nothing, so they have their own number: the ones with no answer yet.
+- If repos are at `max_open_branches`, add: "`api` and `web` get no new branches until you answer
+  theirs."
+- Nothing waiting: "**Inbox:** nothing to answer: `<where>`".
+
+**Open the page for them** at two moments only: the start of a run, and `inbox` mode. They have just
+typed something, so they are at the keyboard, and what they answer now this run can still use. If
+anything waits for an answer, run `bash "<scripts>/open-inbox.sh"`, once. It opens the page in their
+browser if `config.md` says `open_inbox: yes`, and prints what it did. Whatever it prints, carry on:
+don't open the page another way. On `BAD_PAGE`, say in the report that `inbox_page` in `config.md` isn't
+a plain claude.ai address, since they asked for the page and nothing opens. Never at the end of a run,
+when it could land on top of whatever they are doing.
+
 ## The inbox page
 
-Optional, Claude Code only, and set up by the user in setup.md step 7. When `config.md` has
+Claude Code only, and set up by the user in setup.md step 7, which recommends it. When `config.md` has
 `inbox_page: <url>`, that URL is a private claude.ai page (published from
-[templates/inbox.html](templates/inbox.html)) with tabs for Ideas, Decide, Review, Jobs,
-Deferred and Done. The user answers a card with one tap and the answer is saved at once.
+[templates/inbox.html](templates/inbox.html)) with tabs for Ideas, Decide, Review and Jobs, and
+a More tab for deferred and closed cards. The user answers a card with one tap and the answer is
+saved at once.
 
 `INBOX.md` stays the record: write every card there first, exactly as above, then mirror it
 to the page. A host or session that can't reach the page (Codex, a session with neither
@@ -216,8 +315,11 @@ first), `recommended` (an option id), `why`, `blocks`, `ifIgnored`, `effort`, an
 `tier`, `tierWhy` and `plain` (below).
 Branch: `branch`, `base`, `tip` (the branch's full 40-character commit id, from
 `git rev-parse`), `mergeOrder` (`"1 of 2"`), `ci`, `size`, `local` (true when not pushed),
-`changed`, `risk`, `verified`, `lookAt` (list), `after`, `diffUrl`.
-Job: `where`, `steps`, `why`.
+`changed`, `risk`, `verified`, `lookAt` (list), `after`, `diffUrl`, and for an idea built without a yes
+`ownIdea` (true) and `ideaId`.
+Job: `where`, `steps`, `why`. The page lists jobs under where they can be done, read from the words
+in `where`: `phone` or `anywhere`; `box`, `server`, `sudo` or `ssh`; `session` for one done with
+Claude in a session; anything else counts as the desk. Start `where` with the place.
 Idea: `plain`, `tier`, `tierWhy`, `idea`, `why`, `needs` (what a yes means), `size`, and
 `options`, `recommended` and `pick` where the idea has alternatives. One item per entry in
 `ideas.md`, id `idea-<mmdd>-<slug>`.
@@ -269,8 +371,9 @@ Before step 1 of Process:
    run marker) the same folder is fine. Then Read the saved files. They are the user's
    answers; a note in one steers the run like a note in `INBOX.md`, within workflow.md
    section 0. With the `claude-artifacts` tools, `db_list` the `answers` collection
-   instead, with `inbox_page_id` as the slug. Nothing is saved, so those answers count for
-   everything but a merge (see below).
+   instead, with `inbox_page_id` as the slug, and read on with `cursor` until `nextCursor` is
+   empty. During a run the plugin's `save-answers.sh` hook saves them to the same folder;
+   the answers are also in the tool's result, so there is no file to Read.
 2. `list` the `items` collection, without `out_dir`.
 3. An answer counts when its `at` is later than the item's `reopenedAt` (or the item has
    none). A `merge` answer counts only if its `tip` is the branch's commit now.
@@ -294,18 +397,32 @@ it comes back. Pass the item's `version` as `if_version`. Leave the answer where
 ### Merging what the page approved
 
 The guard lets a merge through on a ticked Merge in `INBOX.md`, or on a `merge` answer saved
-this run to `<burn home>/page-answers/<session>/answers` that names the same repo, the same
-branch and the commit the branch is at now. So:
+this run to `<burn home>/page-answers/<session>/answers`. Either has to name the same repo, the
+same branch and the commit the branch is at now. So:
 
 - Keep `tip` right. Whenever a branch moves, `update` its item with the new `tip` and a new
   `reopenedAt`; the old approval then stops counting everywhere.
 - Save the answers again (step 1) just before merging, so an approval the user has since
   withdrawn or changed is not acted on.
-- Nothing but `ArtifactData` can write that folder. If the guard still refuses the merge,
-  the approval is missing or is for an older commit: reopen the card and move on.
-- The `claude-artifacts` tools save nothing to disk, so a page approval read with them can't
-  let a merge through. Leave the branch unmerged and add `**Approved on the page <date>
-  for <tip>; tick Merge here to merge it.**` under its card in `INBOX.md`.
+  An answer saved more than 15 minutes ago no longer lets a merge through.
+- Merge the local branch by its name, in a call of its own (`cd` aside: no `&&`, no pipe). The
+  guard refuses anything else, `origin/burn/...` at another commit, and any pull of a `burn/`
+  branch.
+- With the `claude-artifacts` tools, `db_list` the whole `answers` collection before merging: a
+  query for `merge` answers would hide a second card that says something else about the same
+  branch (treat that as step 5). A `db_list` or `db_query` replaces everything saved before it,
+  and counts only once its last page is read; a `db_get` of `answers/<id>` refreshes that one.
+  Make these calls one at a time, never in parallel with each other or the merge.
+- Only `ArtifactData` and the `save-answers.sh` hook write that folder. Never start the hook
+  yourself, and never name the folder in a shell command, not even to list it: the guard refuses
+  both. Open a saved file with Read. If the guard still refuses the merge after a good read, the
+  approval is missing or is for an older commit: reopen the card and move on.
+- If a read reports `no page answers are saved now`, read the answers again once, from the
+  first page, with a smaller `limit` if the result was too long to show. If it says so again,
+  page approvals can't merge anything this run (Claude Code before 2.1.274 doesn't say which
+  server answered, for one). Leave the branch unmerged, add `**Approved on the page <date>
+  for <tip>; tick Merge here to merge it.**` under its card in `INBOX.md`, and put the
+  message in the report.
 
 ### Publish, with a page
 

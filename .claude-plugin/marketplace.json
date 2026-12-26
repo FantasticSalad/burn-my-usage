@@ -8,7 +8,7 @@
     {
       "name": "burn-my-usage",
       "source": "./",
-      "description": "Turns your plan's spare weekly usage into review-ready branches and a short inbox of decisions, while you're away.",
+      "description": "Never end a week with spare usage. While you're away it fixes old code, builds your wishlist, runs the heavy jobs and tries new ideas of its own, then leaves it all in an inbox for you to pick from.",
       "category": "productivity"
     }
   ]

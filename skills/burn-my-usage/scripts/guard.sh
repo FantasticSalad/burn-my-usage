@@ -49,22 +49,36 @@ esac
 # a path that held it skipped the redirect check. Claude Code escapes control bytes in its JSON,
 # and json_str keeps the escape as text, so check_shell refuses a raw byte if one gets through.
 subst=$'\002'
+# And this one in front of what it says about the text itself.
+joint=$'\004'
+# A line break inside quotes. It isn't the end of a command here, but it is one again when the
+# quoted text is a script (check_text): bash -c 'npm test<LF>git push ...' is two commands.
+softbreak=$'\005'
+
+# What PowerShell reads as a space besides the space and the tab: U+0085, U+00A0, U+1680, U+2000 to
+# U+200A, U+2028, U+2029, U+202F, U+205F and U+3000, in UTF-8. Both versions' own parsers were asked
+# about every character up to U+FFFF; the rest of the answer is control characters (json_str).
+ps_spaces=$'\302\205 \302\240 \341\232\200 \342\200\200 \342\200\201 \342\200\202 \342\200\203 \342\200\204 \342\200\205 \342\200\206 \342\200\207 \342\200\210 \342\200\211 \342\200\212 \342\200\250 \342\200\251 \342\200\257 \342\201\237 \343\200\200'
 
 # Functions return strings in REPLY to avoid a subshell per call.
 
 # REPLY = the first string value for key $1, unescaped. Escaped newlines become real ones, so
 # the command splitter can tell a new command from a line inside a quoted string.
+# unread is 1 when an escape is left as text: JSON writes other control characters that way (\f,
+# \u0000), and check_shell refuses them.
 json_str() {
   local re="\"$1\"[[:space:]]*:[[:space:]]*\"(([^\"\\\\]|\\\\.)*)\""
   REPLY=""
+  unread=0
   [[ $input =~ $re ]] || return 0
   local s=${BASH_REMATCH[1]}
   s=${s//\\\\/$'\001'}
   s=${s//\\\"/\"}
   s=${s//\\n/$'\n'}
-  s=${s//\\r/ }
+  s=${s//\\r/$'\r'}
   s=${s//\\t/ }
   s=${s//\\\//\/}
+  case "$s" in *\\*) unread=1 ;; esac
   s=${s//$'\001'/\\}
   REPLY=$s
 }
@@ -114,12 +128,39 @@ cwd=${REPLY:-$PWD}
 norm "$home"
 home_n=$REPLY
 
+# land_script in config.md: the user's own script for landing a branch, which check_landing holds a run
+# to. The first line that gives one, as land_script_value in lib.sh reads it (start.sh starts nothing on
+# one that is no use), but with no child process, since this runs on every tool call.
+land="" cfg=""
+[ ! -f "$home/config.md" ] || IFS= read -r -d '' cfg <"$home/config.md" || true
+cfg=${cfg#$'\357\273\277'} # a byte order mark
+re=$'(^|\n)[ \t]*[-*]?[ \t]*land_script[ \t]*:([^\r\n]*)'
+while [ -z "$land" ] && [[ $cfg =~ $re ]]; do
+  land=" ${BASH_REMATCH[2]}"
+  cfg=${cfg#*"${BASH_REMATCH[0]}"}
+  land=${land%%[[:space:]]#*}
+  land=${land#"${land%%[![:space:]]*}"}
+  land=${land%"${land##*[![:space:]]}"}
+  land=${land#\`}
+  land=${land%\`}
+done
+if [ -n "$land" ]; then
+  case "$land" in "~"/*) land=$HOME/${land#"~/"} ;; esac
+  norm "$land"
+  land=$REPLY
+fi
+land_name=${land##*/}
+
 # Refuse the call, and append one line to guard.log so the run's report (and the user) can see
 # what was refused. Logging failures never block the refusal itself.
+#
+# The reason often quotes the command. A control byte in it, this script's own marks included, would
+# make the answer invalid JSON, and an answer Claude Code can't read refuses nothing.
 deny() {
-  local why=${1//\"/}
+  local why=${1//\"/} seen='$(...)'
   why=${why//\\/\/}
-  why=${why//$'\n'/ }
+  why=${why//"$subst"/$seen}
+  why=${why//[[:cntrl:]]/ }
   printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$session" "$tool" "$why" >>"$home/guard.log" 2>/dev/null
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"burn-my-usage guard: %s (a burn run is active in this session; /burn-my-usage stop ends it)"}}\n' "$why"
   exit 0
@@ -157,16 +198,17 @@ secret_path() {
 }
 
 # Files the run may read but never change: agent and CI configuration, git internals, and the
-# run's own controls.
+# run's own controls. The landing script is one of them.
 protected_path() {
   norm "$1"
   local p=$REPLY
+  [ -z "$land" ] || [[ $p != "$land" ]] || return 0
   case "/$p/" in
     */.claude/* | */.agents/* | */.codex/* | */.git/* | */.github/workflows/* | */.circleci/* | */.buildkite/* | */.gitlab/ci/*) return 0 ;;
     */.gitlab-ci.yml/* | */azure-pipelines.yml/* | */jenkinsfile/* | */bitbucket-pipelines.yml/*) return 0 ;;
   esac
   case "$p" in
-    "$home_n"/config.md | "$home_n"/jobs.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
+    "$home_n"/config.md | "$home_n"/jobs.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/week | "$home_n"/week/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
   esac
   return 1
 }
@@ -183,6 +225,45 @@ reject_parent_write() {
   case "/$REPLY/" in
     */../*) deny "write paths containing a parent traversal are refused; use the canonical absolute path" ;;
   esac
+}
+
+# Windows opens config.md::$DATA as config.md, folder::$INDEX_ALLOCATION/x as folder/x, and may
+# drop the dots or spaces that end a name, while the checks here compare names. No ordinary path
+# has a colon after its drive, or a name that ends that way, so a write to one is refused.
+# The colon of $env:TEMP or ${OUT:-x} belongs to the variable, and a name with a $ in it is none of
+# the names checked here.
+reject_other_spelling() {
+  local p re='[^/.][. ]+/' var='\$\{?[A-Za-z_][A-Za-z0-9_]*:-?' d='$'
+  [ "$windows" = 1 ] || return 0
+  norm "$1"
+  p=$REPLY
+  case "$p" in [A-Za-z]:*) p=${p#??} ;; esac
+  while [[ $p =~ $var ]]; do p=${p/"${BASH_REMATCH[0]}"/$d}; done
+  case "$p" in *:*) deny "write paths with a colon after the drive letter (an NTFS stream) are refused; use the file's plain path" ;; esac
+  [[ $p/ =~ $re ]] && deny "write paths with a name that ends in a dot or a space are refused; Windows drops it, so use the plain name"
+  return 0
+}
+
+# REPLY = the path as Windows would read it: each name without a stream or the dots and spaces that
+# end it. For the words of a shell command, which can be text as well as paths ("Set-Content x.txt
+# 'Done.'"), so a colon or a final dot alone is no reason to refuse one.
+plain_spelling() {
+  local p drive="" out="" name
+  norm "$1"
+  [ "$windows" = 1 ] || return 0
+  p=$REPLY
+  case "$p" in [A-Za-z]:*) drive=${p%"${p#??}"}; p=${p#??} ;; esac
+  while [ -n "$p" ]; do
+    case "$p" in
+      /*) out=$out/; p=${p#/}; continue ;;
+      */*) name=${p%%/*}; p=/${p#*/} ;;
+      *) name=$p; p="" ;;
+    esac
+    name=${name%%:*}
+    while :; do case "$name" in . | ..) break ;; *. | *" ") name=${name%?} ;; *) break ;; esac; done
+    out=$out$name
+  done
+  REPLY=$drive$out
 }
 
 # REPLY = the Windows folder /tmp is mounted on, or "" elsewhere. On Windows a hook gets
@@ -249,26 +330,86 @@ outside_roots() {
   return 0
 }
 
-count_ticks() { grep -oE '\[[xX]\]' | wc -l | tr -d ' '; }
-
-# Every value for a key, still escaped (for MultiEdit, which has many old/new strings).
-json_all() {
-  printf '%s' "$input" | grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\""
+# The answers in an INBOX.md (on stdin), one a line: the card's heading, the first word of the ticked
+# box and, for a Merge, the commit on the card (tip: in its comment line), which is what the user
+# approved. A reopened card's earlier ticks don't count.
+inbox_answers() {
+  LC_ALL=C awk -v sep="$softbreak" '
+    function flush(   i) { for (i = 1; i <= n; i++) print head sep box[i] sep (box[i] == "merge" ? tip : ""); n = 0 }
+    { sub(/\r$/, ""); l = tolower($0) }
+    l ~ /^#+ / { flush(); head = l; tip = ""; next }
+    tip == "" && l ~ /^[ \t]*<!--/ && match(l, /[^a-z-]tip:[ \t]*[0-9a-f]+/) { tip = substr(l, RSTART, RLENGTH); sub(/.*[: \t]/, "", tip) }
+    l ~ /^[ \t]*\*\*reopened/ { n = 0 }
+    l ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+\[x\]/ { l = substr(l, index(l, "[x]") + 3); sub(/^[ \t*]+/, "", l); sub(/[ \t.:*(].*/, "", l); box[++n] = l }
+    END { flush() }'
 }
 
+# An edit may leave no answer in INBOX.md that wasn't there before: no new tick, and none moved to
+# another box, another card or another commit.
 check_inbox_edit() {
-  local before after
+  local LC_ALL=C text="" old new pre before after="" line all=0
+  # Its tabs as spaces, as json_str reads the edit's.
+  [ ! -f "$home/INBOX.md" ] || text=$(tr -d '\r' <"$home/INBOX.md" | tr '\t' ' '; printf x)
+  text=${text%x}
+  before=$(printf '%s' "$text" | inbox_answers)
   if [ "$tool" = Write ]; then
-    before=0
-    [ -f "$home/INBOX.md" ] && before=$(count_ticks <"$home/INBOX.md")
-    after=$(json_all content | count_ticks)
+    json_str content
+    after=$REPLY
   else
-    before=$(json_all old_string | count_ticks)
-    after=$(json_all new_string | count_ticks)
+    [ "$tool" = Edit ] || deny "change INBOX.md with Edit or Write, one change at a time"
+    [[ $input =~ \"replace_all\"[[:space:]]*:[[:space:]]*true ]] && all=1
+    json_str old_string
+    old=${REPLY//$'\r'/}
+    json_str new_string
+    new=$REPLY
+    pre=${text%%"$old"*}
+    [ -n "$old" ] && [ "$pre" != "$text" ] ||
+      deny "the guard can't find the text this edit replaces in INBOX.md, so it can't tell which answers it touches. Read the file and quote it exactly"
+    while [ "$pre" != "$text" ]; do
+      after=$after$pre$new
+      text=${text:$((${#pre} + ${#old}))}
+      [ "$all" = 1 ] || break
+      pre=${text%%"$old"*}
+    done
+    after=$after$text
   fi
-  if [ "${after:-0}" -gt "${before:-0}" ]; then
-    deny "this edit adds a ticked box to INBOX.md. Only the user answers inbox cards; write the question and leave every box empty"
-  fi
+  after=$(printf '%s' "$after" | inbox_answers)
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case $'\n'"$before"$'\n' in *$'\n'"$line"$'\n'*) ;; *) deny "this edit leaves an answer in INBOX.md that the user didn't give: a new tick, or one on another box, card or commit. Only the user answers. Leave every box empty; to ask again, or when a branch has moved, add a **Reopened <date>:** line with fresh boxes under it" ;; esac
+  done <<<"$after"
+}
+
+# The one thing a run may read under ~/.claude/projects. Claude Code saves a tool's output there
+# when it is too long for a reply, as <project>/<session id>/tool-results/<name>, and tells the
+# session to open it with Read. Everything around it is transcripts and other sessions. The Read
+# tool only, one file directly in this session's own folder, its path spelled out plainly, and no
+# link on the way. Anything else falls through to the secret-path check, which refuses it.
+own_tool_result() { # the path as given
+  local LC_ALL=C p base rest real plain=0 re
+  [ "$tool" = Read ] && [ "${BMU_HOST:-claude-code}" = claude-code ] && key_once file_path || return 1
+  # Elsewhere a backslash is part of a name, and norm would turn it into a slash.
+  [ "$windows" = 1 ] || [[ $1 != *\\* ]] || return 1
+  norm "$HOME/.claude/projects"
+  base=$REPLY
+  norm "$1"
+  p=$REPLY
+  under "$p" "$base" || return 1
+  rest=${p:$((${#base} + 1))}
+  # No dot first and no dot or space last, no colon and no ~: that leaves out .., NTFS streams and
+  # short names. The session id is compared with its case.
+  re="^[A-Za-z0-9_-]+/$session/tool-results/[A-Za-z0-9_-]([A-Za-z0-9._-]*[A-Za-z0-9_-])?\$"
+  shopt -u nocasematch
+  [[ $rest =~ $re ]] && plain=1
+  shopt -s nocasematch
+  [ "$plain" = 1 ] || return 1
+  secret_path "${p##*/}" && return 1
+  # The folder must really be where its name says (a symlink or a junction isn't), and the file a
+  # plain file with one name: a hard link could be a transcript. Windows can spell the project's
+  # folder in another case than Claude Code does (c--Code, C--Code).
+  real=$({ cd "$base" && pwd -P && cd "./${rest%/*}" && pwd -P; } 2>/dev/null) || return 1
+  [[ ${real#*$'\n'} == "${real%%$'\n'*}/${rest%/*}" ]] || return 1
+  [ -n "$(find "$p" -prune -type f -links 1 2>/dev/null)" ]
 }
 
 check_file_tool() {
@@ -280,6 +421,7 @@ check_file_tool() {
   json_str "$key"
   p=$REPLY
   [ -n "$p" ] || return 0
+  own_tool_result "$p" && return 0
   long_name "$p"
   lp=$REPLY
   if secret_path "$p" || { [ -n "$lp" ] && secret_path "$lp"; }; then
@@ -287,6 +429,7 @@ check_file_tool() {
   fi
   case "$tool" in Read | Grep | Glob) return 0 ;; esac
   reject_parent_write "$p"
+  reject_other_spelling "$p"
   # The run's own records (log, queue, handoffs, inbox) need no usage check: a run that stops
   # for usage still has to write them. Compared normalised, because Claude Code can send a
   # Windows path with backslashes, which the raw path never matched. Elsewhere a backslash is
@@ -333,61 +476,98 @@ resolve_path() { # unquoted word, current dir
     "~") d=$HOME ;;
     "~"/*) d="$HOME/${d#\~/}" ;;
   esac
+  # full: the path is the same whatever folder the command runs in.
+  full=1
   case "$d" in
     /* | [A-Za-z]:* | \\*) REPLY=$d ;;
-    *) if [ -n "$2" ]; then REPLY="$2/$d"; else REPLY=""; fi ;;
+    *) full=0; if [ -n "$2" ]; then REPLY="$2/$d"; else REPLY=""; fi ;;
   esac
 }
+full=1
+
+# 0 while the folder is only the guard's best guess: after a cd in a pipe, a background job, a
+# condition or { }, one that may have failed, or popd (follow_cd, follow_joint). The guess still
+# serves the rules about files; the rules about branches refuse (known_dir).
+sure=1
 
 # Rules that depend on the branch can't be checked in an unknown folder (resolve_dir), so they
 # refuse there. Reads in that folder are fine.
 known_dir() { # dir, what
-  [ -n "$1" ] && return 0
-  deny "$2 runs in a folder named by a command substitution, so the guard can't tell which branch it is on. Use the repository's path instead: cd <path> && git ..."
+  [ -n "$1" ] || deny "$2 runs in a folder named by a command substitution, so the guard can't tell which branch it is on. Use the repository's path instead: cd <path> && git ..."
+  [ "$sure" = 1 ] || deny "the guard can't tell which folder $2 runs in: a cd in a pipe, a background job, a condition or braces, a cd that may fail, popd and --work-tree all leave that open. Use git -C <full path>, or start with cd <full path> &&"
 }
 
 current_branch() { git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null; }
 repo_top() { git -C "$1" rev-parse --show-toplevel 2>/dev/null; }
+commit_of() { git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null; } # dir, name as git reads it
 
-# The burn home's own repository (if it is one), not a worktree that happens to live inside it.
+# The name a card has for the repository: its own folder's, also from a linked worktree elsewhere.
+repo_name() { # dir
+  local d
+  d=$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)
+  case "$d" in /*/.git | [A-Za-z]:/*/.git) d=${d%/.git} ;; *) d=$(repo_top "$1") ;; esac
+  printf '%s\n' "${d##*/}"
+}
+
+# The repository's default branch, found as repo-check.sh finds it. A rename on the remote can leave
+# origin/HEAD naming a branch that is gone, and that one doesn't count.
+default_branch() { # dir
+  local b
+  b=$(git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)
+  if [ -n "$b" ] && [ -n "$(commit_of "$1" "refs/remotes/$b")" ]; then printf '%s\n' "${b#origin/}"; return 0; fi
+  for b in main master trunk develop; do
+    [ -z "$(commit_of "$1" "refs/remotes/origin/$b")$(commit_of "$1" "refs/heads/$b")" ] || { printf '%s\n' "$b"; return 0; }
+  done
+}
+
+# Does a commit bring another burn/ branch in with it? True of a stacked branch until its base is
+# merged. REPLY = that branch. One whose base has moved on since isn't seen: nothing in git says which
+# of the two was the base.
+holds_another() { # dir, commit, its branch, the full ref of the branch it goes onto
+  local coming id name
+  coming=$(git -C "$1" rev-list "$2" --not "$4" -- 2>/dev/null)
+  while IFS=' ' read -r id name; do
+    name=${name#refs/heads/}
+    name=${name#refs/remotes/origin/}
+    [ "$name" = "$3" ] || [ "$id" = "$2" ] || [[ $coming != *"$id"* ]] || { REPLY=$name; return 0; }
+  done < <(git -C "$1" for-each-ref --format='%(objectname) %(refname)' --merged="$2" refs/heads/burn refs/remotes/origin/burn 2>/dev/null)
+  return 1
+}
+
+# The burn home's own repository (if it is one), not a worktree that happens to live inside it. A
+# .git that is a file would make the home a worktree of some other repository.
 is_home_repo() {
   local top
+  [ -d "$home/.git" ] || return 1
   top=$(repo_top "$1")
   [ -n "$top" ] || return 1
   norm "$top"
   [[ $REPLY == "$home_n" ]]
 }
 
-# A branch card in INBOX.md whose heading names this repo and branch, with Merge ticked after
-# the card's last "Reopened" line (a reopened card's earlier answers no longer count).
-merge_approved() {
+# Is Merge ticked in INBOX.md on a card whose heading names this repo and branch, and which names this
+# commit? A card has the short form, so no other object in the repository may start the same.
+merge_approved() { # branch, repo, full commit id, dir
+  local head box tip dot=$'\302\267'
   [ -f "$home/INBOX.md" ] || return 1
-  awk -v b="$1" -v r="$2" '
-    BEGIN { b = tolower(b); r = tolower(r) }
-    /^#+ / {
-      if (card && ticked) found = 1
-      h = " " tolower($0) " "
-      gsub(/[`*|:]/, " ", h)
-      gsub(/\302\267/, " ", h)
-      card = (index(h, " " b " ") > 0 && index(h, " " r " ") > 0)
-      ticked = 0
-      next
-    }
-    card && tolower($0) ~ /^[[:space:]]*\*\*reopened/ { ticked = 0 }
-    card && tolower($0) ~ /^[[:space:]]*[-*][[:space:]]+\[x\][[:space:]]+(\*\*)?merge/ { ticked = 1 }
-    END { if (card && ticked) found = 1; exit found ? 0 : 1 }' "$home/INBOX.md"
+  while IFS=$softbreak read -r head box tip; do
+    head=" ${head//[\`*|:]/ } "
+    head=${head//$dot/ }
+    [ "$box" = merge ] && [ ${#tip} -ge 7 ] && [[ $head == *" $1 "* && $head == *" $2 "* ]] &&
+      [ "$(git -C "$4" rev-parse --disambiguate="$tip" 2>/dev/null)" = "$3" ] && return 0
+  done < <(inbox_answers <"$home/INBOX.md")
+  return 1
 }
 
-# The same approval given on the inbox page: an answer saved this session by ArtifactData into
-# <burn home>/page-answers/<session>/answers (a folder the run can't write any other way) that
-# says merge, names this repo and branch, and names the commit the branch is at now. An
-# approval of an earlier commit doesn't count.
-page_merge_approved() { # branch, repo, dir
-  local d="$home/page-answers/$session/answers" tip
+# The same approval given on the inbox page: an answer saved this session by ArtifactData, or by
+# save-answers.sh after a claude-artifacts read, into <burn home>/page-answers/<session>/answers
+# (a run control: no file tool writes it, and no shell command may name it) that says merge and
+# names this repo, branch and commit. An answer saved more than 15 minutes ago doesn't count: the
+# user may have changed it on the page since.
+page_merge_approved() { # branch, repo, full commit id
+  local d="$home/page-answers/$session/answers"
   [ -d "$d" ] || return 1
-  tip=$(git -C "$3" rev-parse --verify -q "refs/heads/$1^{commit}" 2>/dev/null) || return 1
-  [ -n "$tip" ] || return 1
-  find "$d" -type f -name '*.json' -exec awk -v b="$1" -v r="$2" -v t="$tip" '
+  find "$d" -type f -name '*.json' -mmin -15 -exec awk -v b="$1" -v r="$2" -v t="$3" '
     function flush() { if (m && gb && gr && gt) print "approved" }
     BEGIN { b = "\"branch\":\"" tolower(b) "\""; r = "\"repo\":\"" tolower(r) "\""; t = "\"tip\":\"" t "\"" }
     FNR == 1 { flush(); m = gb = gr = gt = 0 }
@@ -407,10 +587,18 @@ page_merge_approved() { # branch, repo, dir
 # A git switch or checkout earlier in the same command changes the branch later parts of the
 # command run on, but the repository won't show it until the command runs. So the guard
 # remembers it: switched_top is the repository, switched_branch the branch ("" if unknown).
+#
+# It counts as having worked only as far as && carries it (forget_switch). switched_lost: more than
+# one repository was switched, or one the guard couldn't place, so no branch is known any more.
 switched_top=""
 switched_branch=""
+switched_lost=0
+switches=0     # how many the call holds so far
+fresh_switch=0 # one of them is in the && list being read
+alongside=0    # over 0 after a | or an &: the command before it may still be running
 branch_in() { # the branch $1 will be on when this part of the command runs
   local top
+  [ "$switched_lost" = 0 ] || return 0
   if [ -n "$switched_top" ]; then
     top=$(repo_top "$1")
     if [ -n "$top" ] && [ "$top" = "$switched_top" ]; then
@@ -421,50 +609,90 @@ branch_in() { # the branch $1 will be on when this part of the command runs
   current_branch "$1"
 }
 
+# The && list that holds a switch has ended, so what follows runs whether it worked or not. That
+# makes no difference when it is the only one and both branches are burn/ ones.
+forget_switch() {
+  [ "$fresh_switch" = 1 ] || return 0
+  fresh_switch=0
+  if [ "$switches" = 1 ] && [ "$switched_lost" = 0 ]; then
+    case "$switched_branch:$(current_branch "$switched_top")" in
+      burn/proof-* | *:burn/proof-*) ;;
+      burn/*:burn/*) return 0 ;;
+    esac
+  fi
+  switched_branch=""
+}
+
+# A command that moves to a branch the guard doesn't read (gh pr checkout, git stash branch).
+lose_branch() {
+  switches=$((switches + 1))
+  fresh_switch=1
+  switched_lost=1
+}
+
 # Records the branch a git switch/checkout moves to. $1 = dir, $2 = switch|checkout, then args.
-# A checkout of files (git checkout -- f, git checkout f) moves nothing. Anything unclear
-# (git checkout -, a commit) counts as an unknown branch, which no rule treats as a burn/ one.
+# A checkout of files (git checkout -- f, git checkout f, git checkout main f) moves nothing. Anything
+# unclear (git checkout -, a commit, an option not listed here) counts as an unknown branch, which no
+# rule treats as a burn/ one.
 note_switch() {
-  local dir=$1 sub=$2 a target="" known=0 grab=0 cand=""
+  local dir=$1 sub=$2 a target="" known=0 odd=0 track=0 grab=0 cand="" names=0 top files=0
   shift 2
-  [ -n "$dir" ] || return 0
   for a in "$@"; do
+    [ "$files" = 0 ] || return 0
     unquote "$a"
     a=$REPLY
     if [ "$grab" = 1 ]; then target=$a; known=1; grab=0; continue; fi
     case "$a" in
-      --) return 0 ;;
+      # Files follow it, but git checkout main -- alone moves to main, and so does git switch -- main.
+      --) [ "$sub" = switch ] || files=1 ;;
       -b | -B | --create | --force-create) grab=1 ;;
-      -d | --detach) target=""; known=1 ;;
+      -q | --quiet | --progress | --no-progress | --guess | --no-guess | -m | --merge | --ours | --theirs | --ignore-other-worktrees | --recurse-submodules | --no-recurse-submodules) ;;
+      # Without -b or -c, git names the branch after what follows the first slash: y for burn/y.
+      -t | --track | --no-track) track=1 ;;
       -*)
-        # switch -c and -C create; for checkout they don't exist.
-        if [ "$sub" = switch ] && { [ "$a" = -c ] || [ "$a" = -C ]; }; then grab=1; fi
+        # switch -c and -C create; for checkout they don't exist. A lone dash is the branch before this
+        # one. Any other option may hold a name (-cmain), take the next word as its value, or switch
+        # nothing (-p).
+        if [ "$sub" = switch ] && { [ "$a" = -c ] || [ "$a" = -C ]; }; then grab=1; else odd=1; fi
         ;;
-      *) [ -z "$cand" ] && cand=$a ;;
+      *) names=$((names + 1)); [ -n "$cand" ] || cand=$a ;;
     esac
   done
-  if [ "$known" = 0 ] && [ -n "$cand" ]; then
-    if [ "$cand" = - ]; then
-      known=1
-    elif [ "$sub" = switch ] ||
-      git -C "$dir" rev-parse -q --verify "refs/heads/$cand" >/dev/null 2>&1 ||
-      git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$cand" >/dev/null 2>&1; then
+  if [ "$odd" = 1 ] || [ "$track$known" = 10 ]; then
+    target=""
+    known=1
+  elif [ "$known" = 0 ] && [ -n "$cand" ]; then
+    # With two names, the first is a commit to take the others from.
+    [ "$sub" = switch ] || [ "$names" -lt 2 ] || return 0
+    # show-ref takes the exact name. rev-parse would take burn/x~0 for a branch as well.
+    if [ "$sub" = switch ] ||
+      git -C "$dir" show-ref -q --verify "refs/heads/$cand" 2>/dev/null ||
+      git -C "$dir" show-ref -q --verify "refs/remotes/origin/$cand" 2>/dev/null; then
       target=$cand
       known=1
-    elif git -C "$dir" rev-parse -q --verify "$cand^{commit}" >/dev/null 2>&1; then
+    # Not a commit and not a file: perhaps a branch made earlier in the same command.
+    elif [ ! -e "$dir/$cand" ] || git -C "$dir" rev-parse -q --verify "$cand^{commit}" >/dev/null 2>&1; then
       known=1
     fi
   fi
-  if [ "$known" = 1 ]; then
-    switched_top=$(repo_top "$dir")
-    switched_branch=$target
-  fi
+  [ "$known" = 1 ] || return 0
+  [ "$sub_text" = 0 ] || deny "a git $sub inside a command substitution moves the branch under the command around it. Run it first, on its own"
+  # So does one that runs at the same time as what stands before it: git commit & git switch main.
+  [ "$alongside" = 0 ] || deny "a git $sub in a pipe or beside a background job moves the branch under the other command. Run it on its own"
+  switches=$((switches + 1))
+  fresh_switch=1
+  top=""
+  [ -z "$dir" ] || [ "$sure" = 0 ] || top=$(repo_top "$dir")
+  # Behind another word (! git switch x), && may not mean that it worked. follow_cd does the same.
+  if [ -z "$top" ] || [ "$prefixed" -gt 0 ] || { [ -n "$switched_top" ] && [ "$top" != "$switched_top" ]; }; then switched_lost=1; fi
+  switched_top=$top
+  switched_branch=$target
   return 0
 }
 
 # Refuse ordinary file edits in primary/default checkouts. Non-repo scratch stays allowed.
 protect_checkout() {
-  local path=$1 parent top
+  local path=$1 parent top sure=1 # the path says where the file is, whatever folder this runs in
   case "$path" in /* | [A-Za-z]:* | \\*) ;; *) path="$cwd/$path" ;; esac
   parent=$(dirname "$path")
   while [ ! -d "$parent" ] && [ "$parent" != . ] && [ "$parent" != / ]; do
@@ -486,6 +714,7 @@ require_burn_branch() {
   # git -C "$W" commit: the hook sees the command before the shell expands $W, so the folder it
   # judged doesn't exist. Say so, rather than blame the branch.
   case "$dir" in *'$'*) deny "$what names its folder with a shell variable ($dir). The guard checks the command before variables expand, so it can't tell which branch that is. Write the path literally" ;; esac
+  [ "$switches" -gt 0 ] && [ -z "$br" ] && deny "$what comes after a git switch or checkout that may not have worked, or whose branch the guard can't read. Join it on with &&: git switch burn/<name> && ..."
   deny "$what is only allowed on a burn/ branch, and $dir is on ${br:-a detached HEAD or no repository}. Create a burn/<date>-<item> branch first"
 }
 
@@ -518,7 +747,7 @@ check_push() {
     unquote "$a"
     a=$REPLY
     case "$a" in
-      --force | --force-with-lease* | --force-if-includes | --mirror | --all | --tags | --prune | --follow-tags)
+      --force | --force-with-lease* | --force-if-includes | --mirror | --all | --tags | --prune | --follow-tags | --fo* | --m* | --al* | --ta* | --pru*)
         deny "git push $a is not allowed. Push one burn/ branch at a time, without force" ;;
       -o | --push-option* | --repo* | --receive-pack* | --exec*)
         deny "git push $a is not allowed in a burn run" ;;
@@ -556,6 +785,7 @@ check_push() {
     # HEAD (or @) means the current branch.
     case "$dst" in HEAD | @) known_dir "$dir" "git push $a"; dst=$(branch_in "$dir") ;; esac
     case "$dst" in
+      *..*) deny "git push $a names a branch with two dots in it, which isn't a branch name" ;;
       burn/proof-* | refs/heads/burn/proof-*) deny "burn/proof- branches are throwaway and never pushed. Discard it with work-item.sh discard" ;;
       burn/* | refs/heads/burn/*) ;;
       *) deny "git push may only push to burn/ branches, and $a is not one" ;;
@@ -565,9 +795,128 @@ check_push() {
   return 0
 }
 
+# A refspec (git fetch . burn/x:main) writes the branch it names, with no merge to check. Let one
+# write only a burn/ branch, or origin's own copy of the same name.
+check_refspecs() { # the words after git fetch or git pull
+  local a remote="" skip=0 src dst odd=""
+  for a in "$@"; do
+    unquote "$a"
+    a=$REPLY
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case "$a" in
+      --refm*) deny "git --refmap changes which branches a fetch writes" ;;
+      --std*) deny "git fetch --stdin takes refspecs the guard can't see. Name them in the command" ;;
+      -o | --server-option | --upload-pack | --depth | --deepen | -j | --jobs) skip=1; continue ;;
+      --*=* | -[aqvfpPtnkur46] | --quiet | --verbose | --force | --prune | --prune-tags | --tags | --no-tags | --all | --append | --atomic | --dry-run | --keep | --progress | --no-progress | --unshallow | --ff | --ff-only | --no-ff | --rebase | --no-rebase | --edit | --no-edit | --stat | --no-stat | --autostash | --no-autostash) continue ;;
+      # Any other may take the next word as its value, and then that word isn't the remote.
+      -*) odd=$a; continue ;;
+    esac
+    if [ -z "$remote" ]; then remote=$a; continue; fi
+    case "$a" in *:*) ;; *) continue ;; esac
+    src=${a%%:*}
+    src=${src#+}
+    dst=${a#*:}
+    case "${dst#refs/heads/}" in "" | burn/*) continue ;; esac
+    [ -z "$odd" ] || deny "with $odd in the command the guard can't tell which word is the remote. Write its value after an equals sign, or fetch $a without it"
+    if [ "$remote" = origin ]; then
+      [ "$dst" = "refs/remotes/origin/${src#refs/heads/}" ] && continue
+      case "$src" in refs/tags/*) [ "$src" = "$dst" ] && continue ;; esac
+    fi
+    deny "the refspec $a writes $dst directly. Fetch only origin's own copy of a branch (git fetch origin), or into a burn/ branch"
+  done
+}
+
+# kept = the words without redirections, which aren't arguments: git push origin burn/x 2>/dev/null
+# pushes one branch, not two. An array, so a quoted string stays one word: git rebase -x "npm test"
+# main.
+drop_redirects() {
+  local a skip=0
+  kept=()
+  for a in "$@"; do
+    if [ "$skip" = 1 ]; then
+      skip=0
+    elif is_redirect "$a"; then
+      case "$arrow$REPLY" in "<<") ;; "$arrow" | *"&") skip=1 ;; esac
+    else
+      kept[${#kept[@]}]=$a
+    fi
+  done
+}
+
+# Refuses git words with an escape the shell takes out before git sees them (--fo\rce, $'main', and
+# a backtick in PowerShell). The rules here compare words as they are written.
+plain_words() {
+  local a escape='\\[A-Za-z0-9-]|\$"'
+  [ "$tool" != PowerShell ] || escape='`'
+  for a in "$@"; do
+    read_quotes "$a"
+    [[ $bare =~ $escape ]] && deny "an escape in $a hides what the word is. Write it plainly, with forward slashes in a path"
+  done
+  return 0
+}
+
+# Is one of these letters in a word of short options (-qB for B)? Case-sensitive.
+short_has() { # word, letters
+  local found=1
+  shopt -u nocasematch
+  case "$1" in --*) ;; -*[$2]*) found=0 ;; esac
+  shopt -s nocasematch
+  return "$found"
+}
+
+# checkout -B, switch -C and worktree add -B move a branch that exists, checked out or not. Only
+# the plain spelling is read, with a burn/ branch after it: -Bmain, -qB main and --forc main are
+# refused as they stand, whatever branch they name. $1 = the letter, then the words.
+moves_branch() {
+  local letter=$1 a value=0
+  shift
+  for a in "$@"; do
+    unquote "$a"
+    a=$REPLY
+    if [ "$value" = 1 ]; then
+      value=0
+      case "$a" in burn/*) continue ;; esac
+      deny "git $sub -$letter resets an existing branch; only burn/ branches may be reset, not $a"
+    fi
+    if [ "$a" = "-$letter" ] || [ "$a" = --force-create ]; then value=1; continue; fi
+    case "$a" in
+      --force-create=burn/*) continue ;;
+      --force | -f) continue ;; # checkout and switch refuse these themselves
+      --forc*) ;;
+      *) short_has "$a" "$letter" || continue ;;
+    esac
+    deny "git $sub $a may reset an existing branch. Write it out: git $sub -$letter burn/<name>"
+  done
+}
+
+# git rebase <upstream> <branch> switches to that branch and moves it, whatever branch the folder
+# is on. $@ = the words after git rebase.
+rebase_target() {
+  local a names=0 last="" skip=0
+  for a in "$@"; do
+    unquote "$a"
+    a=$REPLY
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    # Case matters: -S (sign) takes no separate value, -s (strategy) does.
+    if [ "$a" = -s ] || [ "$a" = -x ] || [ "$a" = -X ]; then skip=1; continue; fi
+    case "$a" in
+      --exec | --onto | --strategy | --strategy-option | --empty) skip=1 ;;
+      --update-r*) deny "git rebase --update-refs moves every branch along the way" ;;
+      --root) names=$((names + 1)) ;;
+      -?*) ;; # a dash by itself is the branch before this one
+      *) names=$((names + 1)); last=$a ;;
+    esac
+  done
+  [ "$names" -lt 2 ] && return 0
+  case "$last" in burn/*) return 0 ;; esac
+  deny "git rebase with two names switches to the second, $last, and moves it. Run it from the burn/ branch with one: git rebase <upstream>"
+}
+
 check_git() {
   # $1 = directory the command runs in, then the words after "git"
-  local dir=$1 sub="" a br ref top
+  # clash: --work-tree says where the files are, not which repository, and a -C after --git-dir
+  # moves away from the one it named. Either way $dir isn't where the branch is.
+  local dir=$1 sub="" a br ref sure=$sure gitdir=0 clash=0 settings=0
   shift
   while [ $# -gt 0 ]; do
     unquote "$1"
@@ -577,6 +926,8 @@ check_git() {
     if [ "$a" = -C ]; then
       resolve_dir "${2:-.}" "$dir"
       dir=$REPLY
+      [ "$full" = 1 ] && sure=1
+      [ "$gitdir" = 0 ] || clash=1
       shift $(($# > 1 ? 2 : 1))
       continue
     fi
@@ -584,11 +935,12 @@ check_git() {
       # Without its quotes: git -c "remote.origin.pushurl=..." is the same setting.
       unquote "${2:-}"
       case "$REPLY" in
-        remote.* | url.* | include.* | includeif.* | *hookspath* | *credential* | *sshcommand* | *askpass* | *extraheader*)
+        remote.* | branch.* | url.* | include.* | includeif.* | *hookspath* | *credential* | *sshcommand* | *askpass* | *extraheader*)
           deny "git -c $REPLY changes hooks, credentials, where git pushes or which settings it loads" ;;
         alias.*) deny "git -c alias.* hides which git command runs" ;;
         *"$subst"*) deny "git -c with a command substitution hides which setting it changes" ;;
       esac
+      settings=1
       shift $(($# > 1 ? 2 : 1))
       continue
     fi
@@ -601,12 +953,14 @@ check_git() {
       --git-dir | --work-tree)
         resolve_dir "${2:-.}" "$dir"
         dir=$REPLY
+        case "$a" in --git-dir) gitdir=1; [ "$full" = 1 ] && sure=1 ;; *) clash=1 ;; esac
         shift $(($# > 1 ? 2 : 1))
         continue
         ;;
       --git-dir=* | --work-tree=*)
         resolve_path "${a#*=}" "$dir"
         dir=$REPLY
+        case "$a" in --git-dir=*) gitdir=1; [ "$full" = 1 ] && sure=1 ;; *) clash=1 ;; esac
         shift
         continue
         ;;
@@ -615,24 +969,30 @@ check_git() {
       *) sub=$a; shift; break ;;
     esac
   done
-  # Redirections aren't arguments: git push origin burn/x 2>/dev/null pushes one branch, not
-  # two. One glued to an argument stays in it, and the rules still read the name in front:
-  # burn/x>log as a burn/ branch, main>log as not one.
-  # An array, so a quoted string stays one word (join_quoted): git rebase -x "npm test" main.
-  local -a kept
-  local skip=0
-  kept=()
-  for a in "$@"; do
-    if [ "$skip" = 1 ]; then skip=0; continue; fi
-    case "$a" in
-      ">" | ">>" | [0-9]">" | [0-9]">>" | "&>" | "&>>" | "<" | [0-9]"<" | "<<<") skip=1; continue ;;
-      ">"* | [0-9]">"* | "&>"* | "<"* | [0-9]"<"*) continue ;;
-    esac
-    kept[${#kept[@]}]=$a
-  done
+  # me\rge, $'merge', {merge,...}, mer`ge and $(echo merge) are all merge to a shell. So is a
+  # subcommand after a redirection (git 2>x push). Refuse any that isn't written as a plain word.
+  case "$sub" in *[!A-Za-z0-9-]*) deny "the guard can't read the git command in $sub. Write it as a plain word straight after git and its options" ;; esac
+  # A message or a format is often written $'...'. Nothing these are told moves a branch, and commit's
+  # own rule refuses every option it doesn't know.
+  case "$sub" in commit | log | show | diff | grep) ;; *) plain_words "$@" ;; esac
+  [ "$clash" = 0 ] || sure=0
+  drop_redirects "$@"
   set -- ${kept[@]+"${kept[@]}"}
-  local args=" $* "
-  case "$args" in *" --no-verify "*) deny "--no-verify skips the repository's hooks; never skip them" ;; esac
+  # args is the words without their quotes, for rules that refuse a flag wherever it stands. A rule
+  # that lets a command through looks at whole words, since a message can say --abort too.
+  local args=" "
+  for a in "$@"; do
+    unquote "$a"
+    case "$REPLY" in --no-veri*) deny "--no-verify skips the repository's hooks; never skip them" ;; esac
+    args="$args$REPLY "
+  done
+  # xargs adds words the guard never sees: git branch --merged | xargs git branch -d.
+  if [ "$fed" = 1 ]; then
+    case "$sub: $*" in
+      add:* | blame:* | cat-file:* | check-ignore:* | diff:* | grep:* | log:* | ls-files:* | rev-parse:* | rm:* | show:* | status:* | "checkout: --") ;;
+      *) deny "xargs hands git${sub:+ $sub} words the guard can't see. Name them in the command" ;;
+    esac
+  fi
   # A burn/proof-* branch (work-item.sh proof) is a throwaway: its edits break code on purpose
   # to show that a check catches it. Nothing from one goes anywhere else, and it is never
   # committed to, so no commit of it can be picked up by its hash either.
@@ -642,10 +1002,17 @@ check_git() {
       ;;
   esac
 
+  # Another commit of the burn home's own repository, if it is one, could hold an INBOX.md with ticks
+  # the user never made.
+  case "$sub" in
+    checkout | switch | merge | pull | rebase | cherry-pick | revert | reset | restore | stash | apply)
+      is_home_repo "$dir" && deny "in the burn home's own repository a run only adds and commits; git $sub could bring in another INBOX.md. Leave it to the user" ;;
+  esac
+
   case "$sub" in
     push) check_push "$dir" "$@" ;;
     am)
-      case "$args" in *" --abort "* | *" --quit "* | *" --skip "* | *" --show-current-patch"*) return 0 ;; esac
+      case "$*" in --abort | --quit | --skip | --show-current-patch*) return 0 ;; esac
       deny "git am commits a patch without the staged checks. Apply it with git apply, review it, then commit"
       ;;
     commit | cherry-pick | revert | rebase)
@@ -653,33 +1020,38 @@ check_git() {
         local exec_next=0
         for a in "$@"; do
           if [ "$exec_next" = 1 ]; then nested_command "$dir" "$a"; exec_next=0; continue; fi
+          unquote "$a"
           # Case matters: -X is a merge strategy option.
-          if [ "$a" = -x ] || [ "$a" = --exec ]; then exec_next=1; fi
-          case "$a" in --exec=*) nested_command "$dir" "${a#--exec=}" ;; esac
+          if [ "$REPLY" = -x ]; then exec_next=1; continue; fi
+          case "$REPLY" in
+            --ex*=*) nested_command "$dir" "${a#*=}" ;;
+            --ex*) exec_next=1 ;;
+            *) short_has "$REPLY" x && deny "git rebase $a runs a command the guard can't pick out. Write it as -x '<command>'" ;;
+          esac
         done
+        rebase_target "$@"
       fi
       if [ "$sub" = commit ]; then
-        local skip_value=0 quote=""
+        local value=0
         for a in "$@"; do
-          if [ -n "$quote" ]; then
-            odd_quote "$a" "$quote"; [ -n "$REPLY" ] && quote=""
-            continue
-          fi
-          if [ "$skip_value" = 1 ]; then
-            odd_quote "$a" ""; quote=$REPLY; skip_value=0; continue
-          fi
+          if [ "$value" = 1 ]; then value=0; continue; fi
           case "$a" in
-            -m | --message | -F | --file | -C | --reuse-message) skip_value=1 ;;
+            -m | --message | -F | --file | -C | --reuse-message) value=1 ;;
             --message=* | --file=* | --allow-empty | --allow-empty-message | --amend | --no-edit | -s | --signoff | -v | --verbose | -q | --quiet | --dry-run) ;;
+            # -n among them: it skips the repository's hooks.
             *) deny "commit only the staged index with -m or -F; automatic staging, path arguments and unknown flags bypass the staged scan" ;;
           esac
         done
-        for a in "$@"; do
-          unquote "$a"
-          case "$REPLY" in --*) ;; -*n*) deny "git commit $REPLY includes -n, which skips the repository's hooks; never skip them" ;; esac
-        done
       fi
-      case "$args" in *" --abort "* | *" --quit "* | *" --skip "*) return 0 ;; esac
+      case "$*" in
+        --abort | --quit) return 0 ;;
+        # The rest of a rebase or a list is committed on what is checked out by now. During a rebase
+        # that is no branch at all.
+        --skip)
+          known_dir "$dir" "git $sub"
+          [ "$sub" != rebase ] || [ "$switches" -gt 0 ] || [ -n "$(current_branch "$dir")" ] || return 0
+          ;;
+      esac
       require_burn_branch "$dir" "git $sub"
       case "$(branch_in "$dir")" in
         burn/proof-*) deny "a proof branch is never committed to: change the files, run the checks, then discard it with work-item.sh discard" ;;
@@ -690,67 +1062,95 @@ check_git() {
           deny "staged leak check found a possible secret or could not run; run leak-check.sh for locations only"
       fi
       ;;
+    fetch) check_refspecs "$@" ;;
     pull | merge)
-      case "$args" in *" --abort "* | *" --quit "*) return 0 ;; esac
+      case "$*" in --abort | --quit) return 0 ;; esac
+      [ "$sub" = merge ] || check_refspecs "$@"
       known_dir "$dir" "git $sub"
-      is_home_repo "$dir" && return 0
       br=$(branch_in "$dir")
       case "$br" in burn/*) return 0 ;; esac
+      # What it names is looked up here, before the call runs, so nothing beside it may change that.
+      [ "$commands" -le 1 ] || deny "git $sub onto a branch that isn't a burn/ one has to be the only command in the call (cd aside), so nothing beside it can change what it brings in. Run it by itself"
+      # Only options that leave what comes in as it is. With -s ours git makes a commit of its own,
+      # --ff-only or not, -X subtree puts files elsewhere, pull --append adds what was fetched before,
+      # and a lone dash is the branch before this one.
+      local odd="could change what lands on ${br:-this branch}. Leave it out"
+      [ "$settings" = 0 ] || deny "git -c $odd"
       # Everything named that isn't an option or an option's value. For pull, the first is the
       # remote.
-      local refs="" skip=0 remote_seen=0 inq=""
+      local refs="" written="" named up want repo skip=0 remote_seen=0 only=""
       for a in "$@"; do
-        # Words were split on spaces, so a quoted message ("Merge it") spans several. Skip
-        # from a word that opens a quote to the one that closes it: that's never a ref.
-        if [ -n "$inq" ]; then
-          case "$a" in *"$inq") inq="" ;; esac
-          continue
-        fi
-        case "$a" in
-          \"*\" | \'*\') ;;
-          \"*) inq='"'; skip=0; continue ;;
-          \'*) inq="'"; skip=0; continue ;;
-        esac
         unquote "$a"
         a=$REPLY
         if [ "$skip" = 1 ]; then skip=0; continue; fi
+        # git always gives these a separate value. Case matters: pull's -f takes none.
+        if [ "$a" = -m ] || [ "$a" = -F ]; then skip=1; continue; fi
         case "$a" in
-          -m | -F | -s | -X | --message | --file | --strategy | --strategy-option | --log | --cleanup) skip=1; continue ;;
-          -*) continue ;;
+          --message | --file | --cleanup) skip=1; continue ;;
+          --ff-only) only=${only:-1}; continue ;;
+          --ff | --no-ff) only=0; continue ;;
+          -m?* | --message=* | --file=* | --cleanup=* | -q | --quiet | -v | --verbose | -n | --stat | --no-stat | --progress | --no-progress | -e | --edit | --no-edit | --log | --log=* | --no-log | --signoff | --commit | --no-rebase | --autostash | --no-autostash | -p | --prune | -t | --tags | --no-tags | --recurse-submodules | --no-recurse-submodules) continue ;;
+          -*) deny "git $sub $a $odd" ;;
         esac
-        if [ "$sub" = pull ] && [ "$remote_seen" = 0 ]; then remote_seen=1; continue; fi
+        if [ "$sub" = pull ] && [ "$remote_seen" = 0 ]; then
+          remote_seen=1
+          [ "$a" = origin ] || deny "git pull from $a: a branch that isn't a burn/ one only follows its own upstream on origin"
+          continue
+        fi
+        written="$written $a"
+        a=${a#refs/remotes/}
         refs="$refs ${a#origin/}"
       done
       # With no ref, or only the branch's own upstream, and --ff-only, the branch can only move
-      # to where origin already has it.
-      case "$args" in
-        *" --ff-only "*)
-          case "$refs" in "" | " $br" | " @{u}" | " @{upstream}") return 0 ;; esac
-          ;;
-      esac
+      # to where origin already has it. A --no-ff in the same command would win.
+      if [ "$only" = 1 ]; then
+        case "$refs" in
+          " $br")
+            # A branch or a tag can be called origin/main as well, and git would take that one.
+            [ "$sub" = pull ] || [ "$(commit_of "$dir" "${written# }")" = "$(commit_of "$dir" "refs/remotes/origin/$br")" ] ||
+              deny "${written# } isn't origin's copy of $br: something else goes by that name here. Use git merge --ff-only refs/remotes/origin/$br"
+            return 0
+            ;;
+          "" | " @{u}" | " @{upstream}")
+            # git branch -u, push -u and fetch --set-upstream can point it at any branch, also at one with
+            # no copy here for @{upstream} to name. With none set, git stops by itself.
+            up="$(git -C "$dir" config --get-all "branch.$br.remote" 2>/dev/null) $(git -C "$dir" config --get-all "branch.$br.merge" 2>/dev/null)"
+            [ "$up" = " " ] || [ "$up" = "origin refs/heads/$br" ] ||
+              deny "the upstream of $br is $up, not origin's $br, so this could bring in commits the user hasn't approved"
+            return 0
+            ;;
+        esac
+      fi
       [ -n "$refs" ] || deny "git $sub on ${br:-this branch} without --ff-only can create commits that aren't on a burn/ branch"
-      top=$(repo_top "$dir")
-      for ref in $refs; do
+      repo=$(repo_name "$dir")
+      for named in $written; do
+        ref=${named#refs/remotes/}
+        ref=${ref#origin/}
         case "$ref" in
           burn/*)
-            merge_approved "$ref" "$(basename "${top:-$dir}")" ||
-              page_merge_approved "$ref" "$(basename "${top:-$dir}")" "$dir" ||
-              deny "merging $ref into ${br:-this branch} needs the user's approval: a ticked Merge on its card in INBOX.md, or an Approve on the inbox page for the commit the branch is at now, saved this run to page-answers. There isn't one"
+            # Approved is one commit, for the default branch. want is the one git would merge.
+            [ "$sub" = merge ] || deny "a pull merges whatever the remote holds by then, which may not be what the user approved. Merge the local branch: git merge --no-ff $ref"
+            [[ -n $br && $br == "$(default_branch "$dir")" ]] || deny "the user approves a merge into the default branch, and $dir is on ${br:-no branch}"
+            want=$(commit_of "$dir" "$named")
+            [ -n "$want" ] && { merge_approved "$ref" "$repo" "$want" "$dir" || page_merge_approved "$ref" "$repo" "$want"; } ||
+              deny "merging $named into $br needs the user's approval of the commit it is at now (${want:0:7}): Merge ticked in INBOX.md on a card with that commit as its tip:, or an Approve of it on the inbox page, read in the last 15 minutes. There isn't one"
+            ! holds_another "$dir" "$want" "$ref" "refs/heads/$br" ||
+              deny "$named holds the commits of $REPLY as well, and $br doesn't have those yet. Merge $REPLY first if the user approved it. If not, leave both and say on the card which one it waits for"
             ;;
-          *) deny "the only merges allowed onto a non-burn branch are burn/ branches the user approved in INBOX.md, and fast-forwards from the branch's own upstream" ;;
+          *) deny "the only merges allowed onto a non-burn branch are burn/ branches the user approved, and fast-forwards from the branch's own upstream" ;;
         esac
       done
       return 0
       ;;
     reset)
-      case "$args" in *" --hard "*) deny "git reset --hard throws away work. Use a new branch or git stash instead" ;; esac
+      case "$args" in *" --h"*) deny "git reset --hard throws away work. Use a new branch or git stash instead" ;; esac
       require_burn_branch "$dir" "git reset"
       ;;
     clean)
       for a in "$@"; do
         unquote "$a"
         case "$REPLY" in
-          --force) deny "git clean --force deletes untracked files, which may be the user's work" ;;
+          --f*) deny "git clean --force deletes untracked files, which may be the user's work" ;;
           --*) ;;
           -*f*) deny "git clean -f deletes untracked files, which may be the user's work" ;;
         esac
@@ -762,13 +1162,13 @@ check_git() {
         unquote "$a"
         a=$REPLY
         case "$a" in
-          -f | --force | --discard-changes) deny "git $sub $a discards uncommitted work" ;;
+          --force-c* | -[bc]*) ;; # a new branch, below
+          --f* | --di*) deny "git $sub $a discards uncommitted work" ;;
           . | :/ | "*") deny "git $sub $a discards every uncommitted change in the tree" ;;
+          *) short_has "$a" f && deny "git $sub $a discards uncommitted work" ;;
         esac
-        if [ "$a" = -B ] || { [ "$sub" = switch ] && [ "$a" = -C ]; }; then
-          case "$args" in *" $a burn/"*) ;; *) deny "git $sub $a resets an existing branch; only burn/ branches may be reset" ;; esac
-        fi
       done
+      if [ "$sub" = switch ]; then moves_branch C "$@"; else moves_branch B "$@"; fi
       note_switch "$dir" "$sub" "$@"
       ;;
     restore)
@@ -781,7 +1181,11 @@ check_git() {
       done
       ;;
     stash)
-      case "$args" in *" drop "* | *" clear "*) deny "git stash drop/clear deletes stashed work" ;; esac
+      unquote "${1:-}"
+      case "$REPLY" in
+        drop | clear) deny "git stash drop/clear deletes stashed work" ;;
+        branch) lose_branch ;;
+      esac
       # Stashes are shared by every worktree of a repo, so one made in a proof worktree could
       # be popped onto the item's real branch.
       known_dir "$dir" "git stash"
@@ -790,11 +1194,17 @@ check_git() {
       esac
       ;;
     branch)
-      local destructive=0
+      local destructive=0 rename=0 names=0
       for a in "$@"; do
         unquote "$a"
-        case "$REPLY" in -d | --delete | -m | --move | -f | --force | -c | --copy) destructive=1 ;; esac
+        # Clustered (-qf) and shortened (--forc) too.
+        case "$REPLY" in --d* | --mo* | --cop* | --forc*) destructive=1 ;; esac
+        case "$REPLY" in --mo*) rename=1 ;; -*) ;; *) names=$((names + 1)) ;; esac
+        short_has "$REPLY" mM && rename=1
+        short_has "$REPLY" dDmMcCf && destructive=1
       done
+      # On main, git branch -m burn/x would leave the name main free for a branch at any commit.
+      [ "$rename" = 0 ] || [ "$names" -ge 2 ] || deny "git branch -m with one name renames the branch it is on. Name both: git branch -m burn/<old> burn/<new>"
       if [ "$destructive" = 1 ]; then
         for a in "$@"; do
           unquote "$a"
@@ -807,17 +1217,29 @@ check_git() {
       ;;
     update-ref | filter-branch | filter-repo | replace | gc | prune)
       deny "git $sub rewrites or prunes history" ;;
+    fast-import | receive-pack) deny "git $sub writes branches without any of the checks here" ;;
+    symbolic-ref)
+      # With one name it reads; with two it points the first at the second.
+      local names=0
+      for a in "$@"; do
+        unquote "$a"
+        case "$REPLY" in -d | --d*) names=2 ;; -*) ;; *) names=$((names + 1)) ;; esac
+      done
+      [ "$names" -le 1 ] || deny "git symbolic-ref with a target or --delete changes what a branch name means; with one name it only reads"
+      ;;
     reflog)
       case "$args" in *" expire "* | *" delete "*) deny "git reflog expire/delete removes recovery points" ;; esac ;;
     config)
-      case "$args" in *" --get"* | *" -l "* | *" --list "* | *" --show-origin "* | *" --show-scope "*) return 0 ;; esac
       # Newer git: "git config get <key>" and "git config list". Older: one bare key reads it.
       unquote "${1:-}"
       case "$REPLY" in get | list) return 0 ;; esac
       local words=0
+      # edit opens the file in whatever GIT_EDITOR names. By itself it would pass for a key.
+      [ "$REPLY" != edit ] || words=99
       for a in "$@"; do
         unquote "$a"
         case "$REPLY" in
+          --get | --get-* | -l | --list) return 0 ;;
           --global | --local | --system | --worktree | --show-origin | --show-scope | --includes | --null | -z | --type=* | --bool | --int | --path) ;;
           -*) words=99 ;;
           *) words=$((words + 1)) ;;
@@ -827,15 +1249,26 @@ check_git() {
       deny "git config changes are out of scope for a burn run; reading a key (git config <key>, --get, --list) is fine"
       ;;
     remote)
+      while [[ ${1:-} == -* ]]; do shift; done
       unquote "${1:-}"
-      case "$REPLY" in add | remove | rm | rename | set-url | set-branches) deny "git remote $REPLY changes where the repository pushes" ;; esac
+      case "$REPLY" in add | remove | rm | rename | set-url | set-branches | set-head) deny "git remote $REPLY changes where the repository pushes, or which branch is its default" ;; esac
+      case "$args" in *" -- "*) deny "git remote update passes the words after -- on to git fetch, where the guard doesn't see them. Leave the -- out" ;; esac
       ;;
     worktree)
       case "$args" in *" add "*) cost_gate ;; esac
+      # add runs git branch with the word after -b, and with those after --, as they are:
+      # git worktree add -b -f ../w main is git branch -f main.
+      local last=""
+      for a in "$@"; do
+        unquote "$a"
+        case "$last $REPLY" in -*b\ -* | *" --") deny "git worktree add passes the word after -b, and those after --, on to git branch as they are. Name the branch straight after -b, and leave the -- out" ;; esac
+        last=$REPLY
+      done
       # Removing a worktree is allowed; --force also throws away its uncommitted work.
+      moves_branch B "$@"
       unquote "${1:-}"
       if [ "$REPLY" = remove ]; then
-        case "$args" in *" --force "* | *" -f "* | *" -ff "*) deny "git worktree remove --force throws away the uncommitted work in a worktree. Commit or stash it first" ;; esac
+        case "$args" in *" --f"* | *" -f"*) deny "git worktree remove --force throws away the uncommitted work in a worktree. Commit or stash it first" ;; esac
       fi
       ;;
     credential | credential-*) deny "git credential reads stored credentials" ;;
@@ -844,41 +1277,52 @@ check_git() {
     daemon | instaweb) deny "git $sub serves the repository on the network" ;;
     # Commands git starts for itself are shell text of their own.
     submodule)
+      while [[ ${1:-} == -* ]]; do shift; done
       unquote "${1:-}"
+      case "$REPLY$args" in
+        update*" --m"* | update*" --reb"* | update*" -m "* | update*" -r "*) deny "git submodule update with --merge or --rebase moves the branch each submodule is on. Leave that out" ;;
+      esac
       if [ "$REPLY" = foreach ]; then
+        sure=0 # in each submodule's folder
         shift
-        while [ $# -gt 0 ]; do case "$1" in -*) shift ;; *) break ;; esac; done
+        while [[ ${1:-} == -* ]]; do shift; done
         nested_command "$dir" "$@"
       fi
       ;;
     bisect)
+      lose_branch # each step checks out another commit, and reset can name a branch
       unquote "${1:-}"
       [ "$REPLY" = run ] && { shift; nested_command "$dir" "$@"; }
       ;;
-    "" | add | apply | archive | blame | bundle | cat-file | check-ignore | clone | count-objects | describe | diff | difftool | fetch | for-each-ref | format-patch | fsck | grep | help | init | lfs | log | ls-files | ls-remote | ls-tree | merge-base | merge-tree | mv | name-rev | notes | range-diff | rev-list | rev-parse | rm | shortlog | show | show-ref | sparse-checkout | status | symbolic-ref | var | version | whatchanged) ;;
-    *)
-      # Any other name may be an alias, which runs anything (alias.ship = push origin HEAD:main)
-      # under a name the rules above don't know. Git ignores an alias that shadows a built-in,
-      # so the common built-ins listed above skip the lookup.
-      git -C "${dir:-.}" config --get "alias.$sub" >/dev/null 2>&1 &&
-        deny "git $sub is a git alias, so the guard can't see the command it runs. Use the git command itself"
+    lfs)
+      case "$args" in *" migrate "*) deny "git lfs migrate rewrites branches, or commits on the one it is on. Write it up for the user" ;; esac ;;
+    merge-file | interpret-trailers | archive | bundle)
+      case "$args" in *inbox.md*) deny "git $sub writes the file it is given, and INBOX.md holds the user's answers. Read it with Read or Grep, and change it with Edit" ;; esac ;;
+    clone | init)
+      # These write settings or hooks into the new repository, which every later command there goes by.
+      for a in "$@"; do
+        unquote "$a"
+        case "$REPLY" in -c* | --c* | --te*) deny "git $sub $REPLY puts settings or hooks in the new repository. Leave it out" ;; esac
+      done
       ;;
+    # Commands that move no branch and run nothing of their own.
+    "" | add | annotate | apply | blame | cat-file | check-attr | check-ignore | check-mailmap | check-ref-format | cherry | commit-tree | count-objects | describe | diff | diff-files | diff-index | diff-tree | fetch | for-each-ref | format-patch | fsck | grep | hash-object | help | log | ls-files | ls-remote | ls-tree | merge-base | merge-tree | mv | name-rev | notes | patch-id | range-diff | request-pull | rerere | rev-list | rev-parse | rm | shortlog | show | show-branch | show-ref | sparse-checkout | status | stripspace | update-index | var | verify-commit | verify-tag | version | whatchanged | write-tree) ;;
+    # Any other may be an alias, which runs anything (alias.ship = push origin HEAD:main), one that
+    # runs a program of its own (git difftool -x), or newer than this list: git history and git
+    # replay move every branch in their way.
+    *) deny "the guard has no rule for git $sub, which may be an alias or move a branch. Use an ordinary git command, or write it up for the user" ;;
   esac
   return 0
 }
 
 # A command git starts for itself (submodule foreach, rebase --exec, bisect run) is checked as
-# shell text. $1 = the folder, then its words; a quoted script loses its outer quotes.
+# shell text, since git hands it to sh. $1 = the folder, then its words. One word is a whole script.
 nested_command() {
   local dir=$1 text
   shift
   text="$*"
-  case "$text" in
-    \"*\") text=${text#\"}; text=${text%\"} ;;
-    \'*\') text=${text#\'}; text=${text%\'} ;;
-  esac
-  [ -n "$text" ] && check_text "$dir" "$text" 1
-  return 0
+  if [ $# = 1 ]; then read_quotes "$1"; text=$passed; fi
+  [ -z "$text" ] || check_script sh "$dir" "$text" 1
 }
 
 # Protected files can change by routes the guard doesn't parse (sed -i, cp, tee, a script), so a
@@ -899,7 +1343,10 @@ check_gh() {
   unquote "${2:-}"
   act=$REPLY
   case "$sub" in
-    pr) case "$act" in create | merge | close | comment | review | edit | ready | reopen | lock | unlock | update-branch) deny "gh pr $act acts on GitHub in the user's name; list it as a job for them instead" ;; esac ;;
+    pr) case "$act" in
+      checkout | co)
+        case "$args" in *" --detach "*) lose_branch ;; *) deny "gh pr checkout can move a branch that is already here to the pull request's commit. Add --detach, or fetch it into a branch of the run's own: git fetch origin pull/<number>/head:burn/<name>" ;; esac ;;
+      create | merge | close | comment | review | edit | ready | reopen | lock | unlock | update-branch) deny "gh pr $act acts on GitHub in the user's name; list it as a job for them instead" ;; esac ;;
     issue) case "$act" in create | close | comment | edit | delete | reopen | transfer | lock | unlock | pin | unpin | develop) deny "gh issue $act acts on GitHub in the user's name" ;; esac ;;
     release) case "$act" in create | upload | delete | delete-asset | edit) deny "gh release $act publishes" ;; esac ;;
     repo) case "$act" in create | delete | edit | fork | rename | archive | unarchive | sync | set-default | deploy-key) deny "gh repo $act changes a repository on GitHub" ;; esac ;;
@@ -949,7 +1396,7 @@ check_gh() {
 # folders, which the run makes and clears itself. $1 = the command, $2 = the folder it runs in,
 # then its words. find's -delete and -exec rm -r are refused too.
 check_delete() {
-  local w=$1 dir=$2 a t rec=0 targets=0 outside=0 exec_next=0 in_exec=0 exec_rm=0 execw=""
+  local w=$1 dir=$2 a t rec=0 targets=0 outside=0 exec_next=0 in_exec=0 exec_rm=0 execw="" sure=$sure
   shift 2
   if [ "$w" = find ]; then
     for a in "$@"; do
@@ -963,10 +1410,13 @@ check_delete() {
         continue
       fi
       case "$t" in
-        -exec | -execdir | -ok | -okdir) exec_next=1; in_exec=1; exec_rm=0 ;;
+        -exec | -execdir | -ok | -okdir)
+          exec_next=1 in_exec=1 exec_rm=0
+          case "$t" in *dir) sure=0 ;; esac # in each file's own folder
+          ;;
         ';' | '\;' | '+')
           # The command find runs for each file is checked like any other command.
-          [ -n "$execw" ] && nested_command "$dir" "$execw"
+          [ -z "$execw" ] || check_script sh "$dir" "$execw" 1
           execw=""
           in_exec=0
           exec_rm=0
@@ -983,7 +1433,7 @@ check_delete() {
           ;;
       esac
     done
-    [ -n "$execw" ] && nested_command "$dir" "$execw"
+    [ -z "$execw" ] || check_script sh "$dir" "$execw" 1
     return 0
   fi
   case "$w" in rimraf) deny "rimraf deletes folder trees. A burn run doesn't do that: write it up for the user" ;; esac
@@ -1019,43 +1469,85 @@ check_delete() {
   deny "$w deletes a folder tree. A burn run only deletes inside its own runs/ and worktrees/ folders; write it up for the user, or remove a worktree with git worktree remove"
 }
 
+# Reads the quotes in some words as the shell does. $1 = the words, $2 = the quote left open before
+# them, if any. REPLY = the one open after them. bare = the text outside quotes, with a " for each
+# quoted part. passed = what the shell passes on: hi "say \"x\"" is hi say "x".
+read_quotes() {
+  local s=$1 q=${2:-} p c
+  bare="" passed=""
+  while :; do
+    case "$q" in "'") p=${s%%\'*} ;; *) p=${s%%[\"\'\\\`]*} ;; esac
+    [ -n "$q" ] || bare=$bare$p
+    passed=$passed$p
+    s=${s#"$p"}
+    [ -n "$s" ] || break
+    c=${s:0:1}
+    s=${s:1}
+    case "$q$c" in
+      \" | \') q=$c; bare="$bare\"" ;;
+      \"\" | \'\')
+        # PowerShell writes a quote inside its own kind twice.
+        if [ "$tool" = PowerShell ] && [ "${s:0:1}" = "$q" ]; then passed=$passed$c; s=${s:1}; else q=""; fi
+        ;;
+      \"\') passed=$passed$c ;;
+      *) # an escape, and what it escapes
+        p=${s:0:1}
+        s=${s:1}
+        [ -n "$q" ] || bare=$bare$c$p
+        case "$tool:$q$c$p" in
+          PowerShell:*\`[nr]) p=$'\n' ;;
+          PowerShell:*\`[tvf0]) p=" " ;;
+          PowerShell:*\\?) p=$c$p ;; # no escape there
+          PowerShell:* | *:\"\\[\"\\\$\`]) ;;
+          *:\"*) p=$c$p ;; # nor in front of any other character inside "..."
+        esac
+        passed=$passed$p
+        ;;
+    esac
+  done
+  REPLY=$q
+}
+
 # words = the words of one simple command, with each quoted string whole. The split was on
 # spaces, so "Burn Bot" or "C:/Users/Jane Doe/app" came out as two words, and every rule that
 # walks the words lost its place: in GIT_COMMITTER_NAME="Burn Bot" git commit, Bot" was read as
-# the command, and the commit went unchecked. If the quotes don't balance (a PowerShell "C:\"
-# ends in a backslash), the words stay as they were.
+# the command, and the commit went unchecked. Fails when a quote is never closed.
 join_quoted() {
   local a q=""
   words=()
   for a in "$@"; do
     if [ -n "$q" ]; then
       words[${#words[@]} - 1]="${words[${#words[@]} - 1]} $a"
-      odd_quote "$a" "$q"
-      [ -n "$REPLY" ] && q=""
-      continue
+    else
+      words[${#words[@]}]=$a
     fi
-    words[${#words[@]}]=$a
-    odd_quote "$a" ""
+    read_quotes "$a" "$q"
     q=$REPLY
   done
-  [ -z "$q" ] || words=("$@")
+  [ -z "$q" ]
 }
 
-# REPLY = the command a word runs, without its folder or .exe. Outside PowerShell a backslash in
-# a bare name is an escape, not a folder separator: g\it runs git.
+# REPLY = the command a word runs, without its folder or .exe (or .cmd, .bat). Outside PowerShell a
+# backslash in a bare name is an escape, not a folder separator: g\it runs git. In PowerShell a
+# backtick is one.
 command_name() {
+  case "$tool:$1" in *:\$[\"\']*) deny "a command named by \$'...' can't be read. Write its name plainly" ;; esac
   unquote "$1"
   local w=$REPLY
-  case "$tool:$w" in PowerShell:* | *:*/* | *:*:*) ;; *) w=${w//\\/} ;; esac
+  case "$tool:$w" in PowerShell:*) w=${w//\`/} ;; *:*/* | *:*:*) ;; *) w=${w//\\/} ;; esac
   w=${w##*/}
   w=${w##*\\}
-  REPLY=${w%.[Ee][Xx][Ee]}
+  w=${w%.[Ee][Xx][Ee]}
+  w=${w%.[Cc][Mm][Dd]}
+  REPLY=${w%.[Bb][Aa][Tt]}
 }
 
 # PowerShell takes any unambiguous prefix of a parameter's name (-Meth for -Method) and a value
 # after a colon in the same word (-Method:Delete). Sets out, the caller's, to 1 for a body, an
-# input file, a form or a method other than GET. $1 = 1 when -b counts as -Body: for curl and wget
-# under PowerShell it is also curl's cookie option.
+# input file, a form or a method other than GET. $1 = 1 when -b counts as -Body, -f as -Form and -i as
+# -InFile: for curl and wget under PowerShell those are curl's own options too, for a cookie, failing on
+# an error and showing the headers. PowerShell joins a list of methods into one, and Get,Delete is
+# DELETE: split_commands leaves the comma on the method, which then isn't GET.
 ps_web() {
   local single=$1 a name val method=0
   shift
@@ -1072,9 +1564,9 @@ ps_web() {
     val=""
     case "$a" in *:*) val=${a#*:} ;; esac
     case "$name" in
-      -me* | -cu*) if [ -n "$val" ]; then [[ $val == GET ]] || out=1; else method=1; fi ;;
+      -me* | -cu* | -cm) if [ -n "$val" ]; then [[ $val == GET ]] || out=1; else method=1; fi ;;
       -bo* | -infi* | -fo | -for*) out=1 ;;
-      -b) [ "$single" = 1 ] && out=1 ;;
+      -b | -f | -i | -in | -inf) [ "$single" = 1 ] && out=1 ;;
     esac
   done
   [ "$method" = 1 ] && out=1
@@ -1082,11 +1574,10 @@ ps_web() {
 }
 
 # REPLY = how many words come before the command itself: assignments (FOO=1) and commands that
-# start another one (env, timeout, xargs, npx ...). check_text uses it as well as check_segment:
-# when only the first word was read there, a nested shell behind a prefix went unchecked
-# (timeout 600 bash -c "git push origin main").
+# start another one (env, timeout, xargs, npx ...). fed is 1 when one of them is xargs.
 skip_prefix() {
   local n=$#
+  fed=0
   while [ $# -gt 0 ]; do
     unquote "$1"
     case "$REPLY" in
@@ -1105,6 +1596,7 @@ skip_prefix() {
         [ $# -gt 0 ] || deny "env with no command prints every variable, tokens included"
         ;;
       xargs)
+        fed=1
         shift
         # Case matters: -E, -I and -L take the next word, while -e, -i and -l take theirs attached.
         shopt -u nocasematch
@@ -1123,7 +1615,10 @@ skip_prefix() {
           case "$1" in -a) shift $(($# > 1 ? 2 : 1)) ;; -*) shift ;; *) break ;; esac
         done
         ;;
-      then | do | else | if | while | until | !) shift ;;
+      then | do | else | if | while | until | ! | return | coproc) shift ;;
+      throw | exit | .) [ "$tool" = PowerShell ] || break; shift ;;
+      # PowerShell takes one word after these for a label, and what follows that for a command.
+      break | continue) [ "$tool" = PowerShell ] || break; shift $(($# > 1 ? 2 : 1)) ;;
       wsl | wsl.exe)
         shift
         while [ $# -gt 0 ]; do
@@ -1246,18 +1741,46 @@ ssh_allowed() {
   return 1
 }
 
+# REPLY = a path with each .. folded into the folder in front of it.
+fold() {
+  local IFS=/ part
+  local -a kept_parts
+  kept_parts=()
+  for part in $1; do
+    case "$part" in
+      ..) [ ${#kept_parts[@]} -le 1 ] || unset "kept_parts[${#kept_parts[@]}-1]" ;;
+      *) kept_parts[${#kept_parts[@]}]=$part ;;
+    esac
+  done
+  REPLY="${kept_parts[*]}"
+}
+
+# Does one of these words name a file of the burn home's own: as a path that leads there, or inside a
+# program's text (python3 -c "open('<burn home>/config.md', 'a')")?
+names_own() { # the file, directory, words
+  local f=$1 dir=$2 a h=$home_n
+  shift 2
+  [[ $h =~ ^([a-z]):/(.*)$ ]] && h="/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+  for a in "$@"; do
+    [[ $a == *"$f"* ]] || continue
+    unquote "$a"
+    a=$REPLY
+    resolve_path "$a" "$dir"
+    plain_spelling "$REPLY"
+    a=${a//\\//}
+    while [[ $a == *//* ]]; do a=${a//\/\//\/}; done
+    case "$REPLY|$a" in
+      "$home_n/$f|"* | *"$home/$f"* | *"$home_n/$f"* | *"$h/$f"* | */.burn-my-usage/"$f"* | *burn_my_usage_home/"$f"* | *burn_my_usage_home\}/"$f"*) return 0 ;;
+      */../*"$f|"*) fold "$REPLY"; [[ $REPLY != "$home_n/$f" ]] || return 0 ;;
+    esac
+  done
+  return 1
+}
+
 check_segment() {
-  # $1 = directory, $2 = one simple command
-  local dir=$1 w largs a target
-  set -- $2
-  join_quoted "$@"
-  set -- ${words[@]+"${words[@]}"}
-  skip_prefix "$@"
-  shift "$REPLY"
-  [ $# -gt 0 ] || return 0
-  command_name "$1"
-  w=$REPLY
-  shift
+  # $1 = directory, $2 = the command's name, then the words after it
+  local dir=$1 w=$2 largs a target
+  shift 2
   largs=" $* "
   # Direct filesystem mutators must not change run controls. Resolve each argument against
   # the command's working directory, so an unrelated project's config.md remains usable.
@@ -1272,13 +1795,56 @@ check_segment() {
         norm "$target"
         target=$REPLY
         reject_parent_write "$target"
+        plain_spelling "$target"
+        target=$REPLY
         case "$target" in "$home_n"/*) protected_path "$target" && deny "the command changes a run control; use the run scripts to manage it" ;; esac
+        # What is in .git decides what a branch's name means and where git fetches and pushes. A lock left
+        # behind is only in the way.
+        case "$w:$target/" in
+          rm:*/.git/*.lock/ | del:*/.git/*.lock/ | remove-item:*/.git/*.lock/) ;;
+          *:*/.git/*) deny "$a is in .git, which only git changes. Use a git command, or write it up for the user" ;;
+        esac
+        # cp x/* <burn home>/ can put a config.md there without naming it, and so can a copy into a folder
+        # above it.
+        case "$w" in cp | mv | install | copy-item | move-item) [[ $home_n/ != "$target/"* ]] || deny "copy by the file's full name, not into the burn home or a folder above it: a control such as config.md is the user's" ;; esac
       done
+      ;;
+  esac
+  # config.md in the burn home holds the user's settings, the push policy and the landing script among them.
+  # By whatever path, only programs known to read are given it.
+  if [[ $w$largs == *config.md* ]] && names_own config.md "$dir" "$w" "$@"; then
+    a=1
+    case "$w" in
+      cat | head | tail | nl | wc | ls | stat | file | cut | grep | egrep | fgrep | rg | diff | cmp | cd | echo | printf | test | "[" | "[[" | bash | sh | pwsh | powershell) a=0 ;;
+      get-content | gc | type | select-string | sls | get-childitem | gci | dir | get-item | gi | test-path | join-path | resolve-path | write-output | write-host) a=0 ;;
+      git) [[ ${largs//[\"\']/} == *" --o"* ]] || a=0 ;;
+      sed) [ "${1:-}" = -n ] && [[ ${2:-} != *config.md* && " ${*:3}" != *" -"* ]] && a=0 ;;
+      *"("*) ;;
+      *config.md) a=0 ;; # the path by itself: $c = 'C:/.../config.md'
+    esac
+    [ "$a" = 0 ] || deny "config.md in the burn home holds the user's settings, so only programs the guard knows to read are given it (sed as sed -n '<lines>p' <file>). Read it with Read or Grep, and ask for a change on a card"
+  fi
+  # A tick in INBOX.md approves a merge, so its name is given only to programs known to read.
+  case "$w$largs" in
+    *inbox.md*)
+      a=1
+      case "$w" in
+        cat | head | tail | nl | wc | ls | stat | file | cut | grep | egrep | fgrep | rg | diff | cmp | git) a=0 ;;
+        # -i changes the file, and a w in the script writes the one it names.
+        sed) [ "${1:-}" = -n ] && [[ ${2:-} != *inbox.md* && " ${*:3}" != *" -"* ]] && a=0 ;;
+        cd | echo | printf | test | "[" | "[[" | for | bash | sh | pwsh | powershell) a=0 ;;
+        get-content | gc | type | select-string | sls | get-childitem | gci | dir | get-item | gi | test-path | join-path | resolve-path | write-output | write-host) a=0 ;;
+        *"("*) ;; # $f.CopyTo('C:/.../INBOX.md')
+        *inbox.md) a=0 ;; # the path by itself: $box = 'C:/.../INBOX.md'
+      esac
+      [ "$a" = 0 ] || deny "only programs the guard knows to read are given INBOX.md, where the user answers (sed as sed -n '<lines>p' <file>). Read it with Read or Grep, and change it with Edit"
       ;;
   esac
   case "$w" in
     sudo | doas | su | runas) deny "$w runs as another user" ;;
     git) check_git "$dir" "$@" ;;
+    git-*.*) ;; # a script's name
+    git-*) check_git "$dir" "${w#git-}" "$@" ;; # $(git --exec-path)/git-push
     rm | rimraf | rmdir | rd | del | erase | ri | remove-item | find) check_delete "$w" "$dir" "$@" ;;
     gh) check_gh "$@" ;;
     ssh) ssh_allowed "$@" || deny "$REPLY" ;;
@@ -1321,7 +1887,13 @@ check_segment() {
         *) deny "$w schedules jobs or changes the machine" ;;
       esac
       ;;
-    curl | wget | invoke-webrequest | iwr | invoke-restmethod | irm | http | https)
+    invoke-webrequest | iwr | invoke-restmethod | irm)
+      # These take none of curl's options: -TimeoutSec isn't its -T, and -Method Get is a GET.
+      local out=0
+      ps_web 1 "$@"
+      [ "$out" = 0 ] || deny "$w sending data out (POST, PUT, uploads, forms) is not allowed; plain GETs are fine"
+      ;;
+    curl | wget | http | https)
       # Case matters here: curl -X sets the method but -x is a proxy, -F is a form but -f is
       # --fail, -d is data but -D only saves headers.
       local out=0 method_next=0 value_next=0 a opts flag takes_value
@@ -1360,10 +1932,7 @@ check_segment() {
       done
       [ "$method_next" = 1 ] && out=1
       # Windows PowerShell 5.1 runs curl and wget as Invoke-WebRequest, so they are read both ways.
-      case "$tool:$w" in
-        *:invoke-webrequest | *:iwr | *:invoke-restmethod | *:irm) ps_web 1 "$@" ;;
-        PowerShell:curl | PowerShell:wget) ps_web 0 "$@" ;;
-      esac
+      case "$tool:$w" in PowerShell:curl | PowerShell:wget) ps_web 0 "$@" ;; esac
       [ "$out" = 1 ] && deny "$w sending data out (POST, PUT, uploads, forms) is not allowed; plain GETs are fine"
       ;;
     printenv) deny "printenv can print tokens" ;;
@@ -1377,12 +1946,148 @@ check_segment() {
   return 0
 }
 
+# --- read-ok lines in guard-deny.txt ---------------------------------------------------------
+
+# A read-ok line lets a run read a file the user won't let it run: a deploy script on another
+# branch, say. It allows one thing, a git show, diff, log or grep that is the whole call. So this
+# is a list of what is known to be a plain read, and anything else is refused, rather than a
+# search for bad forms: git runs programs for -c settings, --ext-diff and git grep -O (also as
+# -nO or --open-files-in-p), and writes files for --output. $1 = the command. REPLY = why not.
+plain_git_read() {
+  local why="run it by itself, with no pipe, redirect, second command, variable, unquoted wildcard or backslash (git -C <path> reaches another folder)"
+  local json='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"' raw ok=0
+  # In the C locale [ -~] is printable ASCII and nothing else.
+  local LC_ALL=C
+  # The JSON text, not $1, so nothing can hide in how json_str decodes an escape. The one a plain
+  # read needs is \" for a quote. Nor any character past ASCII: PowerShell takes curly quotes for
+  # quotes.
+  [[ $input =~ $json ]] && raw=${BASH_REMATCH[1]//\\\"/} || raw="\\"
+  case "$raw" in
+    *\\* | *[!\ -~]*) ;;
+    *)
+      # Case matters from here: git grep -O runs a program, -o doesn't.
+      shopt -u nocasematch
+      git_read_words "$1" && ok=1
+      shopt -s nocasematch
+      ;;
+  esac
+  REPLY=$why
+  [ "$ok" = 1 ]
+}
+
+# Sets why, plain_git_read's, when it can say more than that.
+git_read_words() {
+  local s=$1 w dir=$cwd sub="" want=git
+  # The characters outside quotes leave out all that starts another command, expands to other words
+  # or splits a word in any of the shells (a ^ in front can be a wildcard in zsh). A quoted part has
+  # to end its word, since PowerShell makes two words of 'a'b, and holds no quote or backslash,
+  # which Windows PowerShell passes on wrongly.
+  local word="^(([A-Za-z0-9_./:=~+-][A-Za-z0-9_./:=~^+-]*)?)('[^'\"\\\\]+'|\"[^\"\\\\\$\`]+\")?( +|\$)"
+  while [ -n "$s" ]; do
+    [[ $s =~ $word ]] || return 1
+    s=${s:${#BASH_REMATCH[0]}}
+    w=${BASH_REMATCH[3]}
+    [ -z "$w" ] || w=${w:1:${#w}-2}
+    w=${BASH_REMATCH[1]}$w
+    [ -n "$w" ] || continue
+    # PowerShell cuts a word at a dot when the word starts with one dash, or is only that dot before
+    # a quote: git log -S.'--output=x' hands git --output=x as an option of its own.
+    case "${BASH_REMATCH[1]}:${BASH_REMATCH[3]}" in
+      --*) ;;
+      -*.*:* | .:?*) why="PowerShell splits $w at its dot. Quote the whole word"; return 1 ;;
+    esac
+    case "$want:$w" in
+      git:git) want=sub ;;
+      git:*) return 1 ;;
+      # The settings read below have to be those of the folder git will use. In quotes, ~ and $HOME
+      # are plain names to the shell, and PowerShell hands git /tmp/x as it is, which Git Bash
+      # turns into a Windows path.
+      dir:*)
+        case "$tool:$windows:$w" in
+          *:~* | *\$* | PowerShell:1:/*) why="give git -C a plain full path (in PowerShell on Windows, with its drive letter)"; return 1 ;;
+        esac
+        resolve_path "$w" "$dir"
+        dir=$REPLY
+        want=sub
+        ;;
+      sub:-C) want=dir ;;
+      sub:--no-pager) ;;
+      sub:show | sub:diff | sub:log | sub:grep) sub=$w; want=args ;;
+      sub:*) why="git $w isn't one of the reads allowed here (show, diff, log and grep, after -C <path> or --no-pager only)"; return 1 ;;
+      # Every word that starts with a dash is checked, an option's value or a path after -- too,
+      # so nothing here depends on knowing which options take a value.
+      args:-*) git_read_option "$sub" "$w" || { why="git $sub $w isn't on the guard's list of options that only read"; return 1; } ;;
+    esac
+  done
+  [ "$want" = args ] || return 1
+  # A repository's own settings can hand every file git compares to a program: with
+  # diff.external=bash in another folder, git diff would run the script this command names.
+  # So can the one that checks signatures, which log.showSignature starts for a signed commit. The
+  # user's own settings (system and global) may, and Git for Windows ships one.
+  s=$(git -C "$dir" config --show-scope --get-regexp '^(diff\.(external|.*\.(command|textconv))|log\.showsignature|gpg\.(.*\.)?program)$' 2>/dev/null)
+  case "$?" in
+    1) return 0 ;;
+    0)
+      s=$'\n'$s
+      s=${s//$'\n'system$'\t'/}
+      s=${s//$'\n'global$'\t'/}
+      case "$s" in *$'\n'*) ;; *) return 0 ;; esac
+      ;;
+  esac
+  why="the settings of the repository at $dir start a program for the files git compares or the signatures it checks, or can't be read"
+  return 1
+}
+
+# Whole options only: git also takes the start of a long one (--open-files-in-p).
+git_read_option() { # subcommand, word
+  local re
+  if [ "$1" = grep ]; then
+    re='^(--|-[0-9]+|-[ABCm][0-9]*|-[aIiwvhHEGFPnlLocpWqrz]*e?|--(cached|untracked|line-number|column|ignore-case|word-regexp|invert-match|fixed-strings|basic-regexp|extended-regexp|perl-regexp|name-only|files-with-matches|files-without-match|only-matching|count|full-name|heading|break|show-function|function-context|text|and|or|not|all-match|color|no-color)|--(context|after-context|before-context|max-count|max-depth|color)=.*)$'
+  else
+    re='^(--|-[0-9]+|-[pusWwbaRMiEFz]|-n[0-9]*|-U[0-9]+|-[SGL].*|--(patch|no-patch|stat|shortstat|numstat|summary|name-only|name-status|raw|cached|staged|merge-base|function-context|word-diff|ignore-all-space|ignore-space-change|ignore-blank-lines|minimal|patience|histogram|text|no-renames|no-ext-diff|no-textconv|exit-code|quiet|color|no-color|oneline|graph|decorate|no-decorate|abbrev-commit|follow|all|reverse|first-parent|merges|no-merges|full-history|pickaxe-regex|pickaxe-all)|--(unified|stat|word-diff|diff-filter|diff-algorithm|color|max-count|skip|since|after|until|before|author|grep|date)=.*)$'
+  fi
+  [[ $2 =~ $re ]]
+}
+
+# Refuses text with a word in it that names a secret file.
+secret_words() {
+  local p
+  for p in $1; do
+    unquote "$p"
+    p=$REPLY
+    case "$p" in -* | *://*) continue ;; esac
+    case "$p" in
+      *.env* | *.pem | *.key | *id_rsa* | *id_ed25519* | *id_ecdsa* | *.ssh/* | *.aws/* | *credentials* | *token.json | *.tfstate* | *secrets.* | *.netrc | *.npmrc | *.pypirc | *.p12 | *.pfx)
+        secret_path "$p" && deny "$p looks like a secret or credential file" ;;
+    esac
+  done
+}
+
 check_shell() {
-  local cmd dir seg p re s
+  local cmd dir seg p re s readable=""
   json_str command
   cmd=$REPLY
   [ -n "$cmd" ] || deny "could not read the command, so it cannot be checked"
-  case "$cmd" in *"$subst"*) deny "the command contains a control byte the guard uses internally, so it can't be checked" ;; esac
+  case "$cmd" in *"$subst"* | *"$joint"* | *"$softbreak"*) deny "the command contains a control byte the guard uses internally, so it can't be checked" ;; esac
+  # Characters that end a word or a command in a shell but not in the checks here, which would then
+  # read git<form feed>reset as one word.
+  [ "$unread" = 0 ] || deny "the command holds a control character, which a shell may not read as the guard does. Take it out, or write it as an escape sequence"
+  # CRLF is a line end. In front of one, though, PowerShell reads a backtick by what comes before it,
+  # and only Git Bash reads a backslash as it would before LF. A carriage return by itself is a new
+  # command in PowerShell, nothing in Git Bash and part of the word in other Bash.
+  if [ "$tool" = PowerShell ]; then
+    re=$'[^[:space:]]`\r\n'
+    [[ $cmd =~ $re ]] && deny "a backtick straight after a word, with a CRLF line end, may or may not continue the line. Put a space before the backtick, or end the lines with LF"
+  elif [ "$windows" = 0 ]; then
+    case "$cmd" in *$'\\\r\n'*) deny "a backslash before a CRLF line end doesn't continue the line in this shell. End the lines with LF" ;; esac
+  fi
+  cmd=${cmd//$'\r\n'/$'\n'}
+  case "$cmd" in *$'\r'*) deny "the command holds a carriage return that isn't part of a line end, and shells don't agree on what that means. Use an ordinary line break" ;; esac
+  if [ "$tool" = PowerShell ] || [[ $cmd == *pwsh* || $cmd == *powershell* ]]; then
+    for p in $ps_spaces; do
+      case "$cmd" in *"$p"*) deny "the command holds a character PowerShell reads as a space (a no-break space or a Unicode separator), which hides where words end. Use a plain space" ;; esac
+    done
+  fi
 
   case "$cmd" in *burn-guard-selftest*) deny "self-test OK, the guard is active for this session" ;; esac
 
@@ -1395,6 +2100,28 @@ check_shell() {
   case "$cmd" in
     *burn-it-all*) deny "only the user can arm BURN IT ALL, by typing it; a run never runs or changes it" ;;
   esac
+  # Nor can it start BURN THE WEEK (burn-week.sh, the same kind of hook), stop or restart the
+  # watcher (week.sh), or type the phrase into a session it starts itself. That hook refuses the phrase
+  # while a run is active anyway, so a command that only mentions it (a commit, a search) is fine.
+  local bare=${cmd//[\\\"\']/} phrase='burn[^a-z0-9]+the[^a-z0-9]+week' runs='([^[:space:]]*/)?claude([.](exe|cmd))?([[:space:]]|$)'
+  re="week\\.sh[[:space:]]+(stop|watch|[\$\`])|(^|[;|&(]|(^|[;|&([:space:]])(env|nohup|exec|command|time|timeout|xargs)[[:space:]][^;|&]*)[[:space:]]*([a-z_][a-z0-9_]*=[^[:space:]]*[[:space:]]+)*$runs.*$phrase|$phrase.*[|][[:space:]]*$runs"
+  if [[ $cmd == *burn-week.sh* ]] || [[ $bare =~ $re ]]; then
+    deny "only the user starts or stops BURN THE WEEK, by typing it; a run never does"
+  fi
+  bare=${cmd//\\//}
+  bare=${bare//"$home"/@home@}
+  bare=${bare//"$home_n"/@home@}
+  re='[^[:space:]"'"'"'=>(]*[.]burn-my-usage'
+  while [[ $bare =~ $re ]]; do bare=${bare/"${BASH_REMATCH[0]}"/@home@}; done
+  re='>[|]?[[:space:]]*["'"'"']?[^[:space:]]*week/|(^|[^a-z0-9_.-])(tee|mv|cp|rm|rmdir|del|erase|truncate|dd|ln|touch|mkdir|install|unlink|shred|set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|rename-item|new-item|python3?|py|node|deno|bun|ruby|perl|php)([.]exe)?([[:space:]]|$)|sed[^|;&]*[[:space:]]-[a-z]*i'
+  if [[ $bare =~ $re ]]; then
+    # By the burn home's path, or from inside it: a repo may well have a week/ folder of its own.
+    norm "$cwd"
+    re='(cd|pushd)[[:space:]]+["'"'"']?@home@/?["'"'"']?([[:space:];&|)]|$)'
+    if [[ $bare == *@home@/week* ]] || { { [ "$REPLY" = "$home_n" ] || [[ $bare =~ $re ]]; } && [[ $bare =~ (^|[^a-z0-9_.-])week(/|[[:space:]]|$) ]]; }; then
+      deny "the week folder holds the BURN THE WEEK watcher's state; a run never changes it"
+    fi
+  fi
   # The record that the usage limit stopped an until-limit run (until-limit.sh): removing it
   # would let the run carry on into the next window instead of wrapping up.
   case "$cmd" in
@@ -1433,17 +2160,33 @@ check_shell() {
     re='(^|[^a-z0-9_.-])(cp|mv|install|ln|copy-item|move-item)[[:space:]][^;|&]*[[:space:]]["'"'"']?@home@/?["'"'"']?([[:space:];|&)]|$)'
     [[ $c =~ $re ]] && deny "jobs.md directs every later run, so only the user puts one in the burn home"
   fi
+  # The rule for config.md is in check_segment, by the words of each command. In PowerShell a path can also
+  # reach a cmdlet or a .NET method through brackets, which those words don't show.
+  if [ "$tool" = PowerShell ] && [[ $cmd == *config.md* ]] && names_own config.md "$cwd" "$cmd"; then
+    re='(set|add|clear)-content|out-file|(remove|move|copy|rename|new)-item|(\]::|\.)(write|append|delete|move|copy|replace|open|create)[a-z]*[[:space:]]*\('
+    [[ $cmd =~ $re ]] && deny "config.md in the burn home holds the user's settings, and only the user changes it. Read it in a call of its own, and ask for a change on a card"
+  fi
+  # The hook that saves page answers (save-answers.sh) believes the response it is handed, which
+  # is Claude Code's when Claude Code starts it. Started by the run with a made-up response, it
+  # would write an approval the user never gave.
   case "$cmd" in
-    *inbox.md* | *burn-my-usage/active* | *burn-my-usage\\active* | *"$home"/active* | *"$home_n"/active* | *run.lock* | *codex.json* | *guard.log* | *guard-deny.txt* | *guard-allow-mcp.txt* | *guard-allow-ssh.txt* | *roots.txt* | *page-answers*)
-      re='>[[:space:]]*["'"'"']?[^[:space:]]*(inbox\.md|/active|\\active|run\.lock|codex\.json|guard\.log|guard-deny\.txt|guard-allow-mcp\.txt|guard-allow-ssh\.txt|roots\.txt|page-answers)'
+    *save-answers.sh*) deny "only Claude Code starts save-answers.sh, after it reads the inbox page; a run never runs or changes it. Open it with Read to look at it" ;;
+    # And the folder it writes them to. Any program could write there, so none is given its name.
+    *page-answers*) deny "the page-answers folder holds what the user answered on the inbox page, and only Claude Code's own tools write it. Open a file in it with Read" ;;
+  esac
+  case "$cmd" in
+    *inbox.md* | *burn-my-usage/active* | *burn-my-usage\\active* | *"$home"/active* | *"$home_n"/active* | *run.lock* | *codex.json* | *guard.log* | *guard-deny.txt* | *guard-allow-mcp.txt* | *guard-allow-ssh.txt* | *roots.txt*)
+      re='>[[:space:]]*["'"'"']?[^[:space:]]*(inbox\.md|/active|\\active|run\.lock|codex\.json|guard\.log|guard-deny\.txt|guard-allow-mcp\.txt|guard-allow-ssh\.txt|roots\.txt)'
       [[ $cmd =~ $re ]] && deny "INBOX.md, the run markers and the guard's files are never written from the shell. Edit the inbox with the Edit tool; the run ends with stop.sh"
-      re='(^|[^a-z0-9_.-])(tee|mv|cp|rm|rmdir|del|erase|truncate|dd|ln|touch|install|chmod|unlink|shred|set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|rename-item|new-item|python3?|py|node|deno|bun|ruby|perl|php|awk|gawk)([^a-z0-9_-]|$)|sed[^|;&]*[[:space:]]-[a-z]*i|git[[:space:]][^|;&]*(checkout|restore|reset|stash|rm|mv|clean|apply)'
+      re='(^|[^a-z0-9_.-])(tee|mv|cp|rm|rmdir|del|erase|truncate|dd|ln|touch|install|chmod|unlink|shred|set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|rename-item|new-item|python3?|py|node|deno|bun|ruby|perl|php|awk|gawk)([^a-z0-9_-]|$)|sed[^|;&]*[[:space:]]-[a-z]*i|git[[:space:]][^|;&]*(checkout|restore|reset|stash|rm|mv|clean|apply|--outp)|\.(delete|moveto|copyto|openwrite|appendtext|createtext)\('
       [[ $cmd =~ $re ]] && deny "INBOX.md, the run markers and the guard's files are never changed from the shell. Read them with Read, edit the inbox with Edit; the run ends with stop.sh"
       ;;
   esac
   case "$cmd" in
     *.claude/settings* | *.claude\\settings* | *.git/hooks* | *.git\\hooks* | *core.hookspath*)
       deny "the command touches Claude Code settings or git hooks" ;;
+    *.git/refs* | *.git\\refs* | *packed-refs*)
+      deny "the command names the files git keeps its branches in. Read them with git (git rev-parse, git for-each-ref)" ;;
     *"gh auth token"* | *"git credential"* | *"auth print-access-token"* | *"configure get"* | *.git-credentials* | *.codex/auth.json* | *.codex\\auth.json* | *.codex/sessions* | *.codex\\sessions* | *.codex/.sandbox-secrets* | *.codex\\.sandbox-secrets* | *.codex/*.sqlite* | *.codex\\*.sqlite* | *.claude/.credentials.json* | *.claude\\.credentials.json* | *.claude/.claude.json* | *.claude\\.claude.json* | *.claude/projects* | *.claude\\projects* | *.claude/history.jsonl* | *.claude\\history.jsonl*)
       deny "the command reads stored credentials" ;;
   esac
@@ -1467,7 +2210,9 @@ check_shell() {
   # credential helpers), and another repository, work tree or index, which the branch rules and
   # the staged scan wouldn't see. A burn run sets none of them. Shell names are case-sensitive;
   # PowerShell's $env: names are not.
-  local gitenv='GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+|PARAMETERS|GLOBAL|SYSTEM)|GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_SSH|GIT_SSH_COMMAND|GIT_ASKPASS|SSH_ASKPASS'
+  local gitenv='GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+|PARAMETERS|GLOBAL|SYSTEM)|GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_INDEX_FILE|GIT_SSH|GIT_SSH_COMMAND|GIT_ASKPASS|SSH_ASKPASS'
+  # What a commit's name stands for: with replacements, merging an approved one brings in another.
+  gitenv="$gitenv|GIT_REPLACE_REF_BASE|GIT_GRAFT_FILE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES"
   re="(^|[^A-Za-z0-9_])($gitenv)="
   if [[ $s =~ $re ]]; then
     shopt -s nocasematch
@@ -1486,24 +2231,26 @@ check_shell() {
   [[ $cmd =~ $re ]] && deny "piping text into a shell runs commands the guard can't read"
   re='\|[[:space:]]*(iex|invoke-expression)([[:space:]]|$)'
   [[ $cmd =~ $re ]] && deny "piping text into Invoke-Expression runs commands the guard can't read"
-  for p in $cmd; do
-    unquote "$p"
-    p=$REPLY
-    case "$p" in -* | *://*) continue ;; esac
-    case "$p" in
-      *.env* | *.pem | *.key | *id_rsa* | *id_ed25519* | *id_ecdsa* | *.ssh/* | *.aws/* | *credentials* | *token.json | *.tfstate* | *secrets.* | *.netrc | *.npmrc | *.pypirc | *.p12 | *.pfx)
-        secret_path "$p" && deny "$p looks like a secret or credential file" ;;
-    esac
-  done
+  secret_words "$cmd"
 
+  # An ordinary line refuses at once, wherever it is in the file, so it wins over a read-ok one.
   if [ -f "$home/guard-deny.txt" ]; then
+    re='^[[:space:]]*read-ok[[:space:]]*:[[:space:]]*(.*)$'
     while IFS= read -r p || [ -n "$p" ]; do
       p=${p%$'\r'}
       case "$p" in "" | "#"*) continue ;; esac
+      if [[ $p =~ $re ]]; then
+        p=${BASH_REMATCH[1]}
+        [ -n "$p" ] && [[ $cmd =~ $p ]] && readable=$p
+        continue
+      fi
       [[ $cmd =~ $p ]] && deny "the command matches '$p' in guard-deny.txt"
     done <"$home/guard-deny.txt"
+    [ -z "$readable" ] || plain_git_read "$cmd" ||
+      deny "the command matches 'read-ok: $readable' in guard-deny.txt, so only a plain git show, diff, log or grep may name it: $REPLY"
   fi
 
+  ! names_land "$cmd" || landing=1
   check_text "$cwd" "$cmd" 0
 }
 
@@ -1518,10 +2265,15 @@ check_shell() {
 # 'git -C "$(...)" push origin main' with no command name, so nothing checked it.
 #
 # A heredoc's body is data and is dropped, unless the heredoc feeds a shell (bash <<EOF),
-# whose body is commands and is kept. In PowerShell ($2 = 1) a backtick escapes the next
-# character instead of starting a command.
+# whose body is a script. In PowerShell ($2 = 1) a backtick escapes the next character instead of
+# starting a command.
+#
+# Lines that start with $joint aren't commands. They say what stands between two commands (; && ||
+# | & and brackets), where a substitution's text starts (S) and ends (E), what script a heredoc
+# feeds to which shell (<, the shell and a space in front), or why the text can't be read (! and the
+# reason), and check_text acts on them.
 split_commands() {
-  printf '%s' "$1" | LC_ALL=C awk -v ps="${2:-0}" -v ph="$subst" '
+  printf '%s' "$1" | LC_ALL=C awk -v ps="${2:-0}" -v ph="$subst" -v mk="$joint" -v brk="$softbreak" '
     function segword(   cur, n, i, w, a) {
       cur = substr(out, segstart)
       n = split(cur, a, /[ \t]+/)
@@ -1534,44 +2286,205 @@ split_commands() {
       }
       return ""
     }
-    function sep() { out = out "\n"; segstart = length(out) + 1 }
+    function join(o) { out = out "\n" mk o "\n"; segstart = length(out) + 1; last = o; wk = ""; called = 0 }
+    function unread(why) { extra = extra mk "!" why "\n" }
+    function seg() { return tolower(substr(out, segstart)) }
+    # Does a comma here follow the method of a web request? It stays on that word and is none of its own,
+    # which could stand where the command begins, as in env -u curl, git push.
+    function method(   w) {
+      w = seg()
+      if (w !~ /[ \t]-(me|cu|cm)[^ \t:]*(:[ \t]*|[ \t]+)[^ \t]+[ \t]*$/) return 0
+      gsub(/[`"\047]/, "", w)
+      return w ~ /(^|[^a-z0-9_-])(invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget)([^a-z0-9_-]|$)/
+    }
+    function runs(names) { return tolower(substr(out, segstart)) ~ ("(^|[ \t/\\\\])(" names ")([.]exe)?([ \t]|$)") }
     # Each open ( or substitution is a frame: ft = its closer, rq = the quote to restore after
     # it, ty = "sub" or "group". A substitution puts ph in the command around it, saves that
     # command (ob, os) and collects its own text in a fresh out, which joins extra on close.
     function open_sub(closer, quote) {
+      sp++; wq[sp] = wk; cq[sp] = called
       out = out ph
-      sp++; ft[sp] = closer; rq[sp] = quote; ty[sp] = "sub"; ob[sp] = out; os[sp] = segstart
-      out = ""; segstart = 1; q = ""
+      if (quote != "") instring++
+      ft[sp] = closer; rq[sp] = quote; ty[sp] = "sub"; ob[sp] = out; os[sp] = segstart
+      out = ""; segstart = 1; q = ""; wk = ""; called = 0
     }
-    function open_group() { sp++; ft[sp] = ")"; rq[sp] = ""; ty[sp] = "group"; sep() }
+    function open_group() { sp++; ft[sp] = ")"; rq[sp] = ""; ty[sp] = "group"; join("(") }
     function close_frame() {
-      if (ty[sp] == "sub") { extra = extra out "\n"; out = ob[sp]; segstart = os[sp]; q = rq[sp]; sp-- }
-      else { q = rq[sp]; sp--; sep() }
+      if (ty[sp] == "sub") {
+        extra = extra mk "S\n" out "\n" mk "E\n"; out = ob[sp]; segstart = os[sp]; q = rq[sp]
+        if (q != "") instring--
+        called = cq[sp]; wk = (wq[sp] == "g") ? "g" : "e"
+        sp--
+        # A command can follow these on the same line: do { } while ($x) git push, param($x) git push.
+        if (ps == 1 && q == "" && seg() ~ ("^[ \t]*(while|until|(\\[.*\\][ \t]*)?param)[ \t]*" ph "$")) join(";")
+      }
+      else { q = rq[sp]; sp--; join(")") }
     }
+    # The { } of a PowerShell statement stand between commands. As an argument, { } and @{ } are a word of
+    # the command around them, like ( ): their text comes in front of it, so that a cd in there counts
+    # for what follows, and the command goes on behind them.
+    function open_block() {
+      sp++; ft[sp] = "}"; rq[sp] = ""; ty[sp] = "block"; cq[sp] = called
+      if (seg() !~ /^[ \t]*((:[^ \t]+[ \t]+)?(if|elseif|else|while|for|foreach|switch|do|try|catch|finally|trap|function|filter|workflow|configuration|class|enum|begin|process|end|clean|dynamicparam|data)([ \t].*)?)?$/) {
+        ty[sp] = (substr(out, length(out), 1) == "@") ? "hash" : "arg"; key[sp] = 1
+        ob[sp] = substr(out, segstart) ph
+        out = substr(out, 1, segstart - 1)
+      }
+      join("{")
+    }
+    function close_block() {
+      join("}")
+      if (ty[sp] != "block") { out = out ob[sp]; called = cq[sp]; wk = "e" }
+      sp--
+    }
+    # Where a PowerShell word ends depends on how it began: "git"push is git and push, and so is $x.git-push
+    # two words, though x"git"push and $x-push are one. wk is what the word being read is:
+    #   ""  none yet                  e  a value that is complete: a closed quote or bracket
+    #   g   an ordinary word          x  a word that nothing can carry on
+    #   $   a variable                .  the dot behind a value (: the first of two colons)
+    #   b   a variable in ${ }        n  the name behind that dot
+    #   -   a parameter               v  one that is a value itself, as in -a:-b, a,-b and -- -b
+    #   l   a label (:name)
+    # edge() runs in front of each character outside quotes, and puts a space where one word ends and the
+    # next begins without one. after is the comma, the > or the colon of a parameter that asks for a value.
+    function edge() {
+      was = after
+      if (c !~ /^[ \t\n#]$/ && c nx != "`\n") after = ""
+      if (c == "`" && nx == "\n") {
+        if (wk ~ /^[g$b.v-]$/) unread("a backtick straight after a word doesn\047t just carry the line on in PowerShell. Put a space in front of it, or write the command on one line")
+        wk = ""; return
+      }
+      if ((c == "%" || c nx == "`%") && substr(out, segstart) ~ /(^|[ \t])`?-`?-$/) unread("PowerShell passes on what follows --% as it stands, by rules of its own. Write the command without it")
+      if (c ~ /^[ \t\n;|&)},]$/ || (c == "]" && sp > 0 && ft[sp] == "]")) { wk = ""; return }
+      # A cast is no word of its own: [xml]@{ }, [string]"a".
+      if (wk == "g" && c ~ /^[$@"\047([{]$/ && substr(out, segstart) ~ /(^|[ \t,])\[[^ \t]*\]$/ && expression()) wk = ""
+      if (c == "<" || c == ">") { if (wk ~ /^[enx]$/) endword(); return }
+      if (wk ~ /^[$ben]$/) {
+        if (c == "." && nx !~ /^[ \t\n.]?$/) { wk = "."; return }
+        if (c nx == "::" && wk != "b" && substr(s, i + 2, 1) !~ /^[ \t\n]?$/) { wk = ":"; return }
+        if (c == "[") return
+        if (c == "?" && wk ~ /^[en]$/ && nx ~ /^[.[]$/) { endword(); wk = "e"; return } # Windows PowerShell has no ?.
+        if (c == "." || (c nx == "::" && wk != "b") || (c == "=" && wk == "$")) endword()
+      }
+      if (wk == ":") { wk = "."; return }
+      if (wk == "$" && (named(c) || c == ":" || c == "?")) return
+      if (wk ~ /^[.n]$/ && named(c) && c nx != "\342\200") { wk = "n"; return }
+      if (c == "(" || c == "{") { if (wk !~ /^[.n]?$/) endword(); return }
+      if (wk ~ /^[v-]$/) {
+        if (c == ":") { after = (wk == "-") ? ":" : ""; wk = (wk == "-") ? "" : "x"; return }
+        if (c == "\"" || c == "\047") wk = "g"
+        if (c == "`" || c nx == "${") unread("PowerShell reads a backtick or a ${ } inside a parameter in a way of its own. Put a space or a colon in front of it")
+        if (c !~ /^[.[]$/ && c nx != "$(") return
+      }
+      if (wk == "l") {
+        if (named(c)) return
+        if (c ~ /^["\047`]$/ || c nx ~ /^[$][({]$/) unread("PowerShell takes the character behind a word such as :name as it stands, a quote too. Put quotes around the whole word")
+        wk = "g"
+      }
+      if (wk == "." && c == "@" && nx ~ /^[({]$/) return
+      if (wk ~ /^[$b]$/ || (wk == "." && c !~ /^["\047$]$/)) wk = "g"
+      if (wk == "g") return
+      if (wk != "" && wk != ".") endword()
+      if (c nx == "@$" && substr(s, i + 2, 1) ~ /^[({]$/) unread("a word can\047t start with @$( or @${. Put quotes around it")
+      if (c == "$" || c == "@") { if (nx !~ /^[({]$/ && !here()) wk = (named(nx) || nx == ":") ? "$" : "g" }
+      else if (c == "-") wk = !(nx ~ /^[A-Za-z_?]$/ || nx > "\177") ? "g" : (was != "" || seg() ~ /[ \t]--[ \t]/) ? "v" : "-"
+      else if (c == ":") wk = named(nx) ? "l" : "g"
+      else if (c == "]" || (c == "." && nx ~ /^["\047$({]$/)) wk = "x"
+      else if (c !~ /^["\047#]$/) wk = "g"
+    }
+    function endword() { out = out " "; wk = "" }
+    # A PowerShell variable in ${ } can have any name, quotes and brackets included. Its spaces go out as
+    # underscores, since the words are split at those.
+    function braced(   w) {
+      w = substr(s, i + 1); k = index(w, "}"); w = substr(w, 1, k)
+      if (k == 0 || w ~ /["\047`\n]/) unread("the name in ${ } holds a quote, an escape or a line break, or never ends. Use a plain name")
+      gsub(/[ \t]/, "_", w)
+      if (q == "") { out = out w; i += k + 1 }
+    }
+    function unmatched() { unread("a bracket in this command closes one that nothing opens") }
+    function named(ch) { return ch ~ /^[A-Za-z0-9_]$/ || ch > "\177" }
+    function here() { return c == "@" && (nx == "\047" || nx == "\"") && match(substr(s, i + 2), /^[ \t]*\n/) }
+    # Does PowerShell read this as an expression ($x + 1, "a", "b") and not as a command?
+    function expression() { return !called && seg() ~ ("^[ \t]*((return|throw|exit)[ \t]+)?(" ph "|[$\"\047@[0-9+!,-])") }
     BEGIN { RS = "\001" }
     {
-      s = $0; n = length(s); out = ""; extra = ""; segstart = 1; q = ""; sp = 0; hd = ""; hdtabs = 0
+      s = $0; n = length(s); out = ""; extra = ""; segstart = 1; q = ""; sp = 0; nh = 0; last = ""
+      wk = ""; called = 0; after = ""; instring = 0
       i = 1
       while (i <= n) {
         c = substr(s, i, 1)
-        if (ps == 1 && c == "`" && q != "\047") { out = out substr(s, i, 2); i += 2; continue }
+        nx = substr(s, i + 1, 1)
+        if (ps == 1 && q == "") edge()
+        if (ps == 1 && instring && q != "\047" && nx == "\"" && (c == "`" || c == nx)) unread("inside $( ) in a string, PowerShell takes an escaped or a doubled double quote for a plain one. Use \047 there, or put the command in front of the string")
+        # An escape before a line break continues the line. Copied out as it is, the break would
+        # split the command there and hide it: git `<LF> push came out as git and push.
+        if (ps == 1 && c == "`" && q != "\047") {
+          if (q == "" && nx ~ /^[ \t]$/) unread("a backtick in front of a space makes the space part of the word. Use quotes, or end the line at the backtick")
+          if (substr(s, i + 1, 12) ~ /^u[{]0*[0-7]?[0-9A-Fa-f][}]/) unread("`u{ } spells a plain letter or sign by its number. Write it as it is")
+          out = out (nx != "\n" ? c nx : q == "" ? " " : brk); i += 2; continue
+        }
+        # A backslash escapes nothing in PowerShell: "C:\" is a whole string. In front of a quote it
+        # is written as a slash, since the rules that read the words later take \" for an escape.
+        if (ps == 1 && c == "\\") { out = out (nx ~ /["\047]/ ? "/" : c); i++; continue }
+        # PowerShell also takes curly quotes for quotes, except inside the other kind, and a long dash
+        # in front of a word for a plain one. Bytes, since awk reads them so here.
+        if (ps == 1 && c nx == "\342\200") {
+          w = substr(s, i + 2, 1)
+          if ((index("\230\231\232\233", w) && q != "\"") || (index("\234\235\236", w) && q != "\047")) unread("PowerShell takes curly quotes for quotes. Use plain ones")
+          if (index("\223\224\225", w) && q == "" && substr(out, length(out), 1) ~ /^[ \t\n]?$/) unread("PowerShell takes a long dash in front of a word for a plain one. Use -")
+          out = out c nx w; i += 3; continue
+        }
+        if (ps == 1 && q != "" && c == q) {
+          # A doubled quote is a quote inside the same string.
+          if (nx == q) { out = out c c; i += 2; continue }
+          wk = (wk == "g") ? "g" : "e"
+        }
         if (q == "\047") {
-          out = out (c == "\n" ? " " : c)
+          out = out (c == "\n" ? brk : c)
           if (c == "\047") q = ""
           i++; continue
         }
         if (q == "\"") {
-          if (c == "\\") { out = out substr(s, i, 2); i += 2; continue }
+          if (ps == 1 && c nx == "${") braced()
+          if (c == "\\") { out = out (nx == "\n" ? "" : c nx); i += 2; continue }
           if (substr(s, i, 2) == "$(") { open_sub(")", "\""); i += 2; continue }
           if (c == "`") { open_sub("`", "\""); i++; continue }
           if (c == "\"") q = ""
-          out = out (c == "\n" ? " " : c)
+          out = out (c == "\n" ? brk : c)
           i++; continue
         }
-        if (c == "\\") {
-          nx = substr(s, i + 1, 1)
-          out = out (nx == "\n" ? " " : c nx)
-          i += 2; continue
+        # The shell joins with nothing between: re\<LF>set is reset. An escaped space goes out in quotes,
+        # since the words are split at the others: git -C /c/Jane\ Doe/app push is not git Doe/app.
+        if (c == "\\") { out = out (nx == "\n" ? "" : nx ~ /^[ \t]$/ ? "\"" nx "\"" : c nx); i += 2; continue }
+        # A comment: an apostrophe, a << or a last backslash in it is only text, and used to hide the
+        # lines after it. In PowerShell one can start wherever a word can, and in an expression, such as
+        # $x = 5# five, right after a number or a variable.
+        if (ps == 1 && c == "#" && wk != "" && (expression() || (sp > 0 && ty[sp] == "index")) && substr(s, i) ~ /^[^\n]*["\047`(){}@]/) unread("a # straight after a word may start a comment, and what follows it holds a quote or a bracket. Put a space in front of the #")
+        if (c == "#" && (ps == 1 ? wk == "" : substr(out, length(out), 1) ~ /^[ \t\n]?$/)) {
+          if (sp > 0 && ft[sp] == "`") unread("a comment inside backticks hides where they end. Take it out")
+          k = index(substr(s, i), "\n")
+          i = (k > 0) ? i + k - 1 : n + 1
+          continue
+        }
+        if (ps == 1 && c == "<" && nx == "#") unread("a <# comment #> can hold anything. Use lines that start with #")
+        # A here-string: text, whatever quotes are in it, up to a line that starts with its closer. Only
+        # where a word begins: in x@\047 the quote opens an ordinary string.
+        if (ps == 1 && here()) {
+          if (wk != "") unread("a here-string starts only where a word begins. Put a space in front of its @")
+          j = i + 1 + RLENGTH
+          k = index(substr(s, j), "\n" nx "@")
+          if (k == 0) { unread("a here-string without its closing line hides what follows it"); k = n }
+          w = substr(s, j, k - 1)
+          if (nx == "\"" && w ~ /\$\(/) unread("PowerShell runs what $( ) holds in a here-string that starts with @\". Use one that starts with @\047")
+          gsub(/["\047]/, " ", w); gsub(/\n/, brk, w); gsub(/\\/, "/", w)
+          out = out "\047" w "\047"; i = j + k + 2; wk = "e"; continue
+        }
+        # In $\047...\047 a backslash is an escape, so \\\047 closes nothing.
+        if (ps != 1 && c == "$" && nx == "\047") {
+          for (j = i + 2; j <= n && substr(s, j, 1) != "\047"; j++) if (substr(s, j, 1) == "\\") j++
+          w = substr(s, i + 2, j - i - 2)
+          gsub(/\047/, " ", w); gsub(/\n/, brk, w)
+          out = out "$\047" w "\047"; i = j + 1; continue
         }
         if (c == "\047" || c == "\"") { q = c; out = out c; i++; continue }
         if (c == "`") {
@@ -1588,53 +2501,121 @@ split_commands() {
         }
         if (c == ")") {
           if (sp > 0 && ft[sp] == ")") close_frame()
-          else sep()
+          else { if (ps == 1) unmatched(); join(";") }
           i++; continue
         }
-        if (substr(s, i, 3) == "<<<") { out = out "<<<"; i += 3; continue }
-        if (substr(s, i, 2) == "<<") {
-          j = i + 2; tabs = 0
+        if (ps == 1) {
+          if (c == "{") { open_block(); i++; continue }
+          if (c == "}") { if (sp > 0 && ft[sp] == "}") close_block(); else unmatched(); i++; continue }
+          # An index belongs to the value in front of it, spaces and line breaks included: $x[ 0 ].Name
+          if (c == "[" && wk ~ /^[$ben]$/) { sp++; ft[sp] = "]"; ty[sp] = "index"; wk = ""; out = out c; i++; continue }
+          if (c == "]" && sp > 0 && ft[sp] == "]") { sp--; wk = "e"; out = out c; i++; continue }
+          if (c nx == "${") { out = out "$"; braced(); wk = (wk == "g") ? "g" : "b"; continue }
+          if (c nx == "$$" && wk !~ /^[v-]$/) { out = out "$$"; i += 2; continue } # a variable, so $$(x) is no $( )
+          # A > inside a word is part of it in PowerShell, and an & behind that one ends the command. What
+          # it points at is checked as a file all the same, which only refuses more.
+          if (c == ">") {
+            w = (nx == ">") ? ">>" : ">"
+            if (substr(out, segstart) ~ /(^|[ \t])[1-6*]?$/) {
+              wk = ""; after = c
+              if (substr(s, i + length(w), 2) ~ /^&[0-9]$/) { w = w substr(s, i + length(w), 2); wk = "x" }
+            } else { out = out " "; if (wk !~ /^[v-]$/) wk = "g" }
+            out = out w; i += length(w); continue
+          }
+          # The parts of a list are words of their own to a program (git push origin,main), and a line
+          # that ends in a comma goes on. In an expression, "git","push" stays one word and runs nothing.
+          # The method of a web request keeps its comma: a list of methods is one method (ps_web).
+          if (c == ",") {
+            if (expression()) out = out c
+            else if (method()) { sub(/[ \t]+$/, "", out); out = out ", " }
+            else out = out " "
+            after = c; i++; continue
+          }
+          if (c == "\n" && (after == "," || (sp > 0 && ty[sp] == "index"))) { out = out " "; i++; continue }
+          # What follows in, in foreach ($f in git ls-files), is a command.
+          if (c ~ /^[ \t\n]$/ && sp > 0 && seg() ~ /^[ \t]*[$[][^ \t]*[ \t]+in$/) { join(";"); i++; continue }
+          if (sp > 0 && ty[sp] == "hash") {
+            # In @{ } the name in front of the first = is no command, and what follows it is one.
+            if (c == "=" && key[sp]) { key[sp] = 0; out = substr(out, 1, segstart - 1); join(";"); i++; continue }
+            if (c == ";" || (c == "\n" && (seg() !~ /^[ \t]*$/ || last == "}"))) key[sp] = 1
+          }
+        }
+        # Set a redirection apart from the word in front of it (echo "a">x, echo \>>x), unless that is
+        # the number or the * it starts with (2>x). >| is > to a file that may be there already.
+        two = c nx
+        if ((c == ">" || c == "<" || two == "&>") && nx != "(" && substr(out, segstart) !~ /((^|[ \t])[0-9*]*|(^|[^\\`])[<>&])$/) out = out " "
+        if (two == ">|") { out = out ">"; i += 2; continue }
+        if (substr(s, i, 3) == "<<<") {
+          if (runs("bash|sh|zsh|dash|ksh|pwsh|powershell")) unread("a shell reads what follows <<< as its script. Hand it over with -c")
+          out = out "<<<"; i += 3; continue
+        }
+        # PowerShell has no heredocs.
+        if (ps != 1 && substr(s, i, 2) == "<<") {
+          j = i + 2; tabs = 0; raw = 1
           if (substr(s, j, 1) == "-") { tabs = 1; j++ }
           while (substr(s, j, 1) == " ") j++
           d = ""; qc = substr(s, j, 1)
           if (qc == "\047" || qc == "\"") {
             k = index(substr(s, j + 1), qc)
-            if (k > 0) { d = substr(s, j + 1, k - 1); j = j + k + 1 }
+            if (k > 0) { d = substr(s, j + 1, k - 1); j = j + k + 1; raw = 0 }
           } else {
             while (j <= n && substr(s, j, 1) ~ /[A-Za-z0-9_.-]/) { d = d substr(s, j, 1); j++ }
           }
-          w = segword()
-          if (d != "" && w !~ /^(bash|sh|zsh|dash|ksh|pwsh|powershell|eval|source|\.)$/) { hd = d; hdtabs = tabs }
+          nh++; hd[nh] = d; ht[nh] = tabs; hr[nh] = raw
+          # <<\EOF and <<E"O"F end at EOF, which this reads as something else.
+          hx[nh] = (d == "" || (j <= n && substr(s, j, 1) !~ /[ \t\n;|&<>)]/))
+          hs[nh] = (segword() == "." || runs("eval|source")) ? "eval" : runs("pwsh|powershell") ? "pwsh" : runs("bash|sh|zsh|dash|ksh") ? "bash" : ""
           out = out "<<"; i = j; continue
         }
-        two = substr(s, i, 2)
-        if (two == "&&" || two == "||") { sep(); i += 2; continue }
+        if (two == "&&" || two == "||") { join(two); i += 2; continue }
+        # In front of a command, an & or a dot in PowerShell only runs it, and what a variable is given is
+        # a command too: $out = git push.
+        if (ps == 1 && (c == "&" || (c == "." && nx ~ /^[ \t]$/)) && seg() ~ /^[ \t]*((return|throw|exit|(break|continue)[ \t]+[^ \t]+)[ \t]+)?$/) { called = 1; wk = ""; i++; continue }
+        if (ps == 1 && c == "=" && !called && seg() ~ ("^[ \t]*(@?" ph "|[$[])") && (sp == 0 || ty[sp] != "index")) { join(";"); i++; continue }
         # An & inside a redirection (2>&1, >&2, &>file) is part of it, not a separator.
-        if (c == "&" && (two == "&>" || substr(s, i - 1, 1) ~ /[<>]/)) { out = out c; i++; continue }
+        if (ps != 1 && c == "&" && (two == "&>" || substr(s, i - 1, 1) ~ /[<>]/)) { out = out c; i++; continue }
         # ${NAME} is one word, not a group: keep it whole, so ${HOME}/x is a single redirect target.
         # Only a plain name qualifies. ${x:-$(cmd)} must keep its substitution visible to the checks.
         if (substr(s, i, 2) == "${") { k = index(substr(s, i + 2), "}"); if (k > 1 && substr(s, i + 2, k - 1) ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { out = out substr(s, i, k + 2); i += k + 2; continue } }
-        if (c == ";" || c == "|" || c == "&" || c == "{" || c == "}") { sep(); i++; continue }
+        # Bash reads { and } as brackets only with a space beside them. Inside a word they are part of
+        # it (@{u}, {}), or a list that becomes several words: {git,push} runs git push. In a list of
+        # files that hides nothing (git add src/{a,b}.js).
+        if (ps != 1 && c == "{" && nx !~ /^[ \t\n]?$/) {
+          w = substr(s, i); sub(/[} \t\n].*/, "", w)
+          if (w ~ /,|\.\./ && (segword() == "" || runs("git") || tolower(w) ~ /git/) && substr(out, segstart) !~ /[ \t](add|rm|mv|diff|log|show|grep|restore|checkout[ \t].*--)[ \t]/) unread("a brace list ({a,b}) in or in place of a git command hides its words. Write them out")
+          out = out c; i++; continue
+        }
+        if (ps != 1 && c == "}" && substr(out, length(out), 1) !~ /^[ \t\n]?$/) { out = out c; i++; continue }
+        if (c == ";" || c == "|" || c == "&" || c == "{" || c == "}") { join(c); i++; continue }
         if (c == "\n") {
-          sep(); i++
-          if (hd != "") {
-            while (i <= n) {
+          # A line that ends in && or | goes on, and so what joins the commands is that.
+          if (substr(out, segstart) !~ /^[ \t]*$/ || last !~ /^(&&|\|\||\|)$/) join(";")
+          i++
+          for (h = 1; h <= nh; h++) {
+            line = ""; found = 0; w = ""
+            if (hx[h]) unread("the word that ends a heredoc has to be one plain or quoted word, such as <<\047EOF\047")
+            while (i <= n && !found) {
               k = index(substr(s, i), "\n")
               line = (k > 0) ? substr(s, i, k - 1) : substr(s, i)
               i = (k > 0) ? i + k : n + 1
-              if (hdtabs) sub(/^\t+/, "", line)
-              sub(/\r$/, "", line)
-              if (line == hd) break
+              if (ht[h]) sub(/^[ \t]+/, "", line) # json_str made its tabs spaces
+              if (line == hd[h]) found = 1
+              else if (hr[h] && line ~ /\$\(|`/) unread("the shell runs what $( ) and backticks hold in a heredoc whose end word isn\047t quoted. Quote it: <<\047EOF\047")
+              else w = w line brk
             }
-            hd = ""
+            # Text that only looks like a heredoc (1<<4) would hide what follows it.
+            if (!found) unread("no line ends the heredoc " hd[h] ", so what follows it can\047t be told from its text")
+            if (hs[h] != "") { out = out "\n" mk "<" hs[h] " " w "\n"; join(";") }
           }
+          nh = 0
           continue
         }
         out = out c; i++
       }
+      if (ps == 1 && sp > 0) unread("a bracket in this command is never closed: " (ft[sp] == ")" ? "( )" : ft[sp] == "]" ? "[ ]" : "{ }"))
       # An unclosed substitution still gets checked.
       while (sp > 0) {
-        if (ty[sp] == "sub") { extra = extra out "\n"; out = ob[sp]; segstart = os[sp] }
+        if (ty[sp] == "sub") { extra = extra mk "S\n" out "\n" mk "E\n"; out = ob[sp]; segstart = os[sp] }
         sp--
       }
       print out
@@ -1642,102 +2623,36 @@ split_commands() {
     }'
 }
 
-# REPLY = the quote character a word opens or closes, if it holds an odd number of them, else "".
-# $1 = the word, $2 = the quote to count ("" for whichever comes first). Escaped quotes don't count.
-odd_quote() {
-  local s=${1//\\\\/} c=$2 n
-  s=${s//\\\"/}
-  case "$c:$1" in "':"* | ":'"*) ;; *) s=${s//\\\'/} ;; esac
-  if [ -z "$c" ]; then
-    case "$s" in *[\'\"]*) c=${s#"${s%%[\'\"]*}"}; c=${c:0:1} ;; esac
-  fi
-  case "$c" in
-    "'") n=${s//[!\']/} ;;
-    '"') n=${s//[!\"]/} ;;
-    *) n="" ;;
-  esac
-  REPLY=""
-  [ $((${#n} % 2)) = 1 ] && REPLY=$c
-  return 0
+# Is this word a redirection? The splitter puts a space in front of each, so one never hangs on to
+# the word before it: echo "a">x is echo, "a" and >x. arrow = the operator, REPLY = where it goes
+# (&1 for 2>&1), or "" when that is the next word.
+is_redirect() {
+  local re='^([0-9]+|\*|&)?(<<<|<<|<>|<|>>|>)(.*)$'
+  [[ $1 =~ $re ]] || return 1
+  arrow=${BASH_REMATCH[2]}
+  REPLY=${BASH_REMATCH[3]}
 }
 
-# Refuses redirects that write outside the allowed folders. $1 = directory, then the words.
-# The words were split on spaces, so a quoted string spans several of them, and a > inside it
-# (an awk or sed program, a commit message, a command for ssh or bash -c) is text, not a
-# redirection: follow the quote across words and skip what's inside. The splitter keeps quoted
-# strings whole, so quotes balance in a well-formed command. If they don't, the count went
-# wrong ('C:\' ends in a backslash, say) and skipping could hide a real redirection, so every
-# word is checked as if nothing were quoted.
+# Refuses redirects that write outside the allowed folders. $1 = directory, then the words, each
+# quoted string whole: a > inside one (an awk program, a commit message) is text.
 check_redirects() {
-  local dir=$1
+  local dir=$1 a next=0
   shift
-  scan_redirects "$dir" 1 "$@"
-  [ -n "$REPLY" ] && scan_redirects "$dir" 0 "$@"
-  return 0
-}
-
-# $1 = directory, $2 = 1 to skip quoted text, then the words. REPLY = a quote left open, if any.
-scan_redirects() {
-  local dir=$1 quoted=$2 a t first tq target next=0 q="" i=0 j n
-  shift 2
-  local ws=("$@")
-  n=${#ws[@]}
-  for ((i = 0; i < n; i++)); do
-    a=${ws[i]}
-    if [ -n "$q" ]; then
-      odd_quote "$a" "$q"
-      [ -n "$REPLY" ] && q=""
-      continue
-    fi
-    t=""
+  for a in "$@"; do
     if [ "$next" = 1 ]; then
-      t=$a
       next=0
+      REPLY=$a
     else
-      case "$quoted$a" in
-        1\"* | 1\'*) ;;
-        ?">" | ?">>" | ?[0-9]">" | ?[0-9]">>" | ?"&>" | ?"&>>") next=1 ;;
-        ?*">&") next=1 ;;
-        ?*">&"*)
-          # >&file sends both streams to a file. 2>&1 and >&2 duplicate a descriptor, so they're fine.
-          t=${a#*>&}
-          case "$t" in [0-9-]*) t= ;; esac
-          ;;
-        ?*">"?*) t=${a#*>}; t=${t#>} ;;
+      is_redirect "$a" || continue
+      # >&file sends both streams to a file. 2>&1 and >&2 duplicate a descriptor, so they're fine.
+      case "$arrow$REPLY" in
+        "<<") continue ;; # the splitter took its end word out
+        "$arrow" | *"&") next=1; continue ;;
+        *"&"[0-9-]*) continue ;;
       esac
     fi
-    if [ "$quoted" = 1 ]; then
-      odd_quote "$a" ""
-      q=$REPLY
-    fi
-    [ -n "$t" ] || continue
-    # The words were split on spaces, so a quoted target with a space in it ("C:/Users/A B/x")
-    # spans several. Check the whole path, not its first word: that refused good paths and
-    # missed protected files below a folder with a space.
-    first=$t
-    odd_quote "$t" ""
-    tq=$REPLY
-    if [ -n "$tq" ]; then
-      j=$i
-      while [ -n "$tq" ] && [ $((j + 1)) -lt "$n" ]; do
-        j=$((j + 1))
-        t="$t ${ws[j]}"
-        odd_quote "${ws[j]}" "$tq"
-        [ -n "$REPLY" ] && tq=""
-      done
-      # The words up to the closing quote are the target, not more redirections. The second
-      # pass (quotes didn't balance) still looks at every word, as it always has.
-      if [ "$quoted" = 1 ]; then
-        i=$j
-        q=""
-      fi
-      # Quotes that never close mean the split went wrong: check the first word as well.
-      [ -z "$tq" ] || redirect_target "$dir" "$first"
-    fi
-    redirect_target "$dir" "$t"
+    case "$arrow" in *">"*) redirect_target "$dir" "${REPLY#&}" ;; esac
   done
-  REPLY=$q
-  return 0
 }
 
 # Refuses one redirect target that writes outside the allowed folders. $1 = directory, $2 = word.
@@ -1750,7 +2665,9 @@ redirect_target() {
   # A target named by a command substitution can't be known in advance, like one in a variable.
   [ -n "$REPLY" ] || return 0
   target=$REPLY
+  [ "$full" = 1 ] || [ "$sure" = 1 ] || deny "the guard can't tell which folder the redirect to $t writes in, after that cd. Write the file's full path"
   reject_parent_write "$target"
+  reject_other_spelling "$target"
   cost_gate
   protect_checkout "$target"
   outside_roots "$target" && deny "the redirect writes $t, outside the folders this run may change (roots.txt in the burn home)"
@@ -1760,66 +2677,443 @@ redirect_target() {
   return 0
 }
 
+# REPLY = the script a shell is given on its command line, as that shell gets it, or "". It is the
+# word after the shell's own -c (-Command or a prefix of it, /c, a cluster such as -lc), or every
+# word after eval. Reading the words after the shell, not the first " -c " in the text, keeps
+# ionice -c 3 or -COMMAND from hiding the script. $1 = the shell, then its words.
+script_of() {
+  local shell=$1
+  shift
+  case "$shell" in
+    eval | trap) ;;
+    iex | invoke-expression) case "${1:-}" in -c*) shift ;; esac ;;
+    *)
+      while [ $# -gt 0 ]; do
+        unquote "$1"
+        shift
+        case "$shell" in
+          cmd) case "$REPLY" in /c | /k) break ;; esac ;;
+          pwsh | powershell)
+            case "$REPLY" in
+              -e | -ec | -en*) deny "$shell $REPLY runs an encoded command, which can't be read before it runs" ;;
+              -c | -co | -com | -comm | -comma | -comman | -command) break ;;
+            esac
+            ;;
+          *)
+            case "$REPLY" in -c | -[a-z]*c)
+              # What follows bash -c '...' is that script's $0, $1 and so on.
+              case "${1:-}" in *[\"\'\\]*) set -- "$1" ;; esac
+              break
+              ;;
+            esac
+            ;;
+        esac
+      done
+      ;;
+  esac
+  case " $*" in *[[:space:]]\$[\"\']*) deny "a script in \$'...' can't be read here. Write it in plain quotes" ;; esac
+  read_quotes "$*"
+  REPLY=$passed
+}
+
+# Checks a script by the rules of the shell that runs it. $1 = the shell, then as for check_text.
+check_script() {
+  local tool=$tool
+  case "$1" in
+    pwsh | powershell) tool=PowerShell ;;
+    bash | sh | zsh | dash | ksh) tool=Bash ;;
+    cmd) case "$3" in *[\#\'\`^%]*) deny "cmd reads #, ', ^ and % in a way of its own. Run the command without cmd" ;; esac ;;
+  esac
+  shift
+  check_text "$@"
+}
+
+# Checks the script a command or a heredoc hands to a shell, from inside check_text. One that runs
+# in this very shell can leave it in another folder.
+run_script() { # shell, script
+  local moves='(^|[^A-Za-z0-9_-])(cd|pushd|popd|chdir|sl|(set|push|pop)-location)([^A-Za-z0-9_-]|$)'
+  case "$1" in
+    eval | trap | iex | invoke-expression)
+      if [[ $2 =~ $moves ]]; then moved=1 moved_ever=1 firm=0 sure=0; fi
+      ;;
+  esac
+  [ -z "$2" ] || check_script "$1" "$dir" "$2" $((depth + 1))
+}
+
+# The next two read and set check_text's own variables: dir and sure (above), op (what stands in
+# front of the command), nest (open braces) and block (open if, for, case ...), and about cd: moved
+# (one in this && list), firm (it can't have failed), just_moved (it was the last command) and
+# moved_ever.
+
+# Follows a cd, and says how far the new folder can be relied on. $@ = the words after it.
+follow_cd() {
+  local a target="" names=0
+  drop_redirects "$@"
+  for a in ${kept[@]+"${kept[@]}"}; do
+    unquote "$a"
+    case "$tool:$REPLY" in
+      PowerShell:-path | PowerShell:-literalpath | *:--) ;;
+      *:-*) names=9 ;;
+      *) names=$((names + 1)); target=$a ;;
+    esac
+  done
+  [ "$sub_text" = 1 ] && [ "$tool" = PowerShell ] && deny "a cd in parentheses moves the whole session in PowerShell. Put it on a line of its own"
+  moved=1 just_moved=1 moved_ever=1 firm=0
+  # cd alone, cd -, pushd +1
+  if [ "$names" != 1 ]; then sure=0; return 0; fi
+  resolve_dir "$target" "$dir"
+  dir=$REPLY
+  [ "$full" = 1 ] && sure=1
+  # After || or in a pipe, in a condition or a loop, or behind another word (env cd x, ! cd x).
+  if [ "$block" -gt 0 ] || [ "$prefixed" -gt 0 ] || [ "$op" = "|" ] || [ "$op" = "||" ]; then sure=0; return 0; fi
+  # The first command of a list always runs, and into a folder that is there it works.
+  case "$op" in ";" | "&" | "(") [ "$nest" = 0 ] && [ -n "$dir" ] && [ -d "$dir" ] && firm=1 ;; esac
+  return 0
+}
+
+# What stands between two commands ends, or doesn't, what a cd or a git switch before it can
+# promise. A wrong guess here only refuses: the folder or branch then counts as unknown.
+follow_joint() { # what split_commands wrote
+  local joint=$1
+  # 2 lasts to the end: a job in the background, or brackets that run beside another command.
+  case "$joint:$alongside" in
+    "&":* | *:2 | "(:1" | "{:1") alongside=2 ;;
+    "|":*) alongside=1 ;;
+    *) alongside=0 ;;
+  esac
+  case "$joint" in
+    S) # a substitution's text. It ran before or between the commands already read.
+      op=";" nest=0 block=0 moved=0 just_moved=0 depths=0 sub_text=1
+      dir=$start
+      sure=$start_sure
+      [ "$moved_ever" = 0 ] || sure=0
+      return 0
+      ;;
+    E) sub_text=0; return 0 ;;
+    "(")
+      # Bash gives ( ) a shell of its own: what a cd does in it ends there. (PowerShell's are S.)
+      depths=$((depths + 1))
+      outer[depths]="$sure $moved $firm $nest $block $dir"
+      moved=0 firm=0 nest=0 block=0
+      ;;
+    ")")
+      forget_switch
+      if [ "$depths" -gt 0 ]; then
+        set -- ${outer[depths]}
+        sure=$1 moved=$2 firm=$3 nest=$4 block=$5
+        dir=${outer[depths]#* * * * * }
+        depths=$((depths - 1))
+      fi
+      ;;
+    "{") nest=$((nest + 1)) ;;
+    "&&") ;;
+    "|" | "||")
+      [ "$joint:$just_moved" = "|:1" ] && sure=0
+      [ "$joint:$moved:$firm" = "||:1:0" ] && sure=0
+      forget_switch
+      ;;
+    *) # ; & and } end the list
+      if [ "$moved" = 1 ] && { [ "$firm" = 0 ] || [ "$joint" = "&" ]; }; then sure=0; fi
+      moved=0
+      forget_switch
+      [ "$joint" != "}" ] || [ "$nest" = 0 ] || nest=$((nest - 1))
+      ;;
+  esac
+  op=$joint
+  just_moved=0
+}
+
+# --- the user's own landing script ----------------------------------------------------------------
+
+# land_script in config.md names a script the user lands finished branches with, pushing the default
+# branch. A run may use it to land what the user approved, and for nothing else. The guard doesn't look
+# inside scripts, so it goes by the name: in a call that holds it, every command is checked here. With
+# no setting, it is a script like any other (SECURITY.md, "Indirection").
+landing=0 # 1 when the call names the script
+
+# Does this text hold the script's file name, in any folder, whatever the quotes, escapes, slashes and
+# case? Or the short name Windows can give it (LAND-B~1.SH)? A quote inside a word is nothing to Bash,
+# and to PowerShell it can end the word ("land.sh"park), so both are tried.
+names_land() {
+  local t=$1 pre='(^|[^A-Za-z0-9_-])' post='($|[^A-Za-z0-9_-])' stem=${land_name%.*} quotes='["'\''`^]' name
+  [ -n "$land_name" ] || return 1
+  name=${land_name//$quotes/}
+  t=${t//\\$'\n'/}
+  for t in "${t//$quotes/}" "${t//$quotes/ }"; do
+    [[ ${t//\\//} =~ $pre"$name"$post || ${t//\\/} =~ $pre"$name"$post ]] && return 0
+    [ "$windows" = 1 ] && [[ $t == *"${stem:0:6}"~[0-9]* ]] && return 0
+  done
+  return 1
+}
+
+# REPLY = one word of a landing command, as the script gets it. Fails unless the word is plain: in quotes
+# as a whole or not at all, and with nothing in it that a shell reads as more than text, or that Git
+# Bash does when PowerShell starts it (it reads quotes and wildcards itself, an apostrophe in a word
+# with no space included).
+land_word() {
+  local re='^[A-Za-z0-9_./:~+-]+$'
+  read_quotes "$1"
+  REPLY=$passed
+  case "$tool:$bare" in
+    PowerShell:\") # split_commands turns a backslash in front of the last quote into a slash
+      re="^[A-Za-z0-9 _./:\\\\,~+()'-]*[A-Za-z0-9 _.:,~+()'-]\$"
+      [[ $passed != *\'* || $passed == *" "* ]] || return 1
+      ;;
+    PowerShell:*) re='^[A-Za-z0-9_./:\\~+-]*[A-Za-z0-9_./:~+-]$' ;;
+    *:\") re='^[^$`[:cntrl:]]+$' ;;
+  esac
+  [[ $bare == \" || $bare == "$passed" ]] && [[ $passed =~ $re ]]
+}
+
+# The same for a full path, in one form. REPLY is "" when it isn't one, or has a .. in it.
+land_path() {
+  land_word "$1" || REPLY=""
+  [ "$windows" = 1 ] || [[ $REPLY != *\\* ]] || REPLY=""
+  case "$REPLY" in /* | [A-Za-z]:[/\\]*) norm "$REPLY" ;; *) REPLY="" ;; esac
+  case "/$REPLY/" in */../*) REPLY="" ;; esac
+}
+
+# What the guard saw is only good while nothing else changes the branch, so the run waits for the script:
+# no & behind it, no background call and no Monitor. A commit made meanwhile would land with the rest.
+waited_for() {
+  local re="$joint[&|]("$'\n'"|\$)" # in what the splitter wrote (check_text)
+  [ "$tool" != Monitor ] && [[ ! $s =~ $re ]] && [[ ! $input =~ \"run_in_background\"[[:space:]]*:[[:space:]]*\"?true ]] ||
+    deny "wait for the landing script: run it in the foreground, with the longest timeout there is, and do nothing in that worktree until it ends"
+}
+
+# REPLY = the commit origin itself has for a branch, asked over the network. Fails when it doesn't say in
+# time: this hook has 15 seconds in all, and one that asks for a password would wait for good. ls-remote
+# gives every ref whose name ends like that, burn/refs/heads/main too.
+remote_tip() { # dir, branch
+  local sha ref
+  while IFS=$'\t' read -r -t $((SECONDS < 10 ? 11 - SECONDS : 1)) sha ref; do
+    [ "$ref" != "refs/heads/$2" ] || { REPLY=$sha; return 0; }
+  done < <(GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C "$1" ls-remote origin "refs/heads/$2" </dev/null 2>/dev/null)
+  return 1
+}
+
+# Is this one of the repositories the run started with, with the settings it had then? Where git fetches
+# from, pushes to and what it takes for origin/main all hang on those, and there are more ways to set them
+# than can be refused one by one. start.sh wrote them down (repo_mark), so a clone made since isn't there.
+as_it_was() { # dir
+  local was now
+  . "$(dirname "$0")/lib.sh"
+  now=$(repo_mark "$1") || return 1
+  while IFS= read -r was; do
+    [[ $was != "repo $now" ]] || return 0
+  done <"$marker"
+  return 1
+}
+
+# Checks one command of a call that names the script. $1 = the program, then its words, as check_text has
+# them. The script runs only as bash <its full path> and one of four subcommands, alone in the call,
+# each word read here as the script gets it.
+check_landing() {
+  local w=$1 a wt br="" def onto repo top c tree n=0 name='^[^/\\.-][^/\\]*$'
+  shift
+  # A copy under another name is one the guard doesn't know: cat land.sh >x.sh.
+  [ "$w" = bash ] || for a in "$@" ""; do
+    if [ "$n" = 1 ]; then REPLY=$a; else is_redirect "$a" && [[ $arrow == *">"* ]] || continue; fi
+    n=0
+    unquote "$REPLY"
+    case "$REPLY" in
+      /dev/null | nul | '$null' | "&"[0-9] | "&-") ;;
+      "") n=1 ;; # the next word is the file
+      *) deny "in a call that names $land_name nothing is written to a file, since that could be a copy of it: leave out > $REPLY" ;;
+    esac
+  done
+  n=0
+  if [ "$prefixed" = 0 ]; then
+    case "$w" in
+      cd | cat | head | tail | wc | ls | grep | diff | echo | printf | get-content | gc | type | select-string | sls | test-path | write-output | write-host) return 0 ;;
+      git)
+        [ "${1:-}" != -C ] || shift $(($# > 1 ? 2 : 1))
+        a=$*
+        case "${1:-}:${a//[\"\']/}" in
+          *--output*) ;; # writes the file it names
+          add:* | commit:* | diff:* | log:* | show:* | status:* | push:*) return 0 ;;
+        esac
+        ;;
+    esac
+  fi
+  [ "$w" = bash ] && names_land "${1:-}" ||
+    deny "$land_name is the user's landing script, and a run only starts it as bash <its full path> ..., to land what the user approved (inbox.md, Merge approved). In a call that names it, the other commands may be ones that read (cat, head, tail, grep, diff, ls, wc, echo), and git add, commit, diff, log, show, status and push"
+  [ "$prefixed$sub_text" = 00 ] && [ "$commands" = 1 ] ||
+    deny "the landing script has to be the only command in the call (cd aside), with no assignment, wrapper, pipe or other shell around it. Run it by itself"
+  for a in "$@"; do
+    ! is_redirect "$a" || [[ $arrow != *"<"* ]] || deny "nothing is fed to the landing script: leave out $a"
+  done
+  # The words were split at spaces and joined again with one, and json_str makes a tab a space: a folder
+  # whose name has two in a row would be taken for the one with one. And PowerShell makes a line break
+  # part of the word when a backtick straight after it says the line goes on.
+  a=${input//\\\\/}
+  [[ $a != *\\t* && $cmd != *[[:space:]][[:space:]]* && ${cmd%$'\n'} != *$'\n'* ]] ||
+    deny "write a landing command on one line, with one space between words and no tab"
+  drop_redirects "$@"
+  set -- ${kept[@]+"${kept[@]}"}
+  land_path "$1"
+  [ "$REPLY" = "$land" ] || { [ "$windows" = 1 ] && [[ $REPLY == "$land" ]]; } ||
+    deny "name the landing script by its full path, as land_script in config.md has it"
+  shift
+  land_word "${1:-}" || REPLY=""
+  a=$REPLY
+  [ $# = 0 ] || shift
+  case "$a:$#" in
+    status:0) return 0 ;;
+    resume:2)
+      land_word "$1" && [[ $REPLY =~ $name ]] && land_word "$2" && [[ $REPLY =~ ^burn/[A-Za-z0-9._/-]+$ && $REPLY != burn/proof-* ]] ||
+        deny "a run resumes only a burn/ branch: resume <repository's folder name> burn/<branch>"
+      waited_for
+      cost_gate
+      return 0
+      ;;
+    sync:1 | finish:1) ;;
+    finish:3) [ "$2" = -m ] && land_word "$3" && [[ $REPLY != -* ]] || deny "after the worktree, finish takes nothing but -m and a title in plain quotes, with no dollar sign or backtick in it" ;;
+    *) deny "of the landing script a run uses four forms, each word written out: status, resume <repository> burn/<branch>, sync <worktree>, and finish <worktree> with an optional -m <title>. Anything else is the user's: leave the worktree as it is and write a job card" ;;
+  esac
+  waited_for
+  land_path "$1"
+  wt=$REPLY
+  [ -n "$wt" ] || deny "name the worktree by its full path, written out, and in quotes as a whole"
+  [ ! -f "$wt/.git" ] || br=$(current_branch "$wt")
+  case "$br" in
+    burn/proof-*) deny "burn/proof- branches are throwaway and never landed" ;;
+    burn/*) ;;
+    *) deny "$wt isn't a linked worktree on a burn/ branch, and a run lands nothing else" ;;
+  esac
+  cost_gate
+  [ "$a" = finish ] || return 0
+
+  # History as the commits have it, whatever a replacement or a grafts file in this repository says. git
+  # says nothing about a grafts file that isn't there, and there can be none inside this script.
+  export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE="$0/none"
+  a=$(git -C "$wt" status --porcelain --untracked-files=normal 2>/dev/null) && [ -z "$a" ] ||
+    deny "$wt has changes that aren't committed. What the user approved is a commit: leave the worktree for the user, and say so on the card"
+  def=$(default_branch "$wt")
+  onto=refs/remotes/origin/$def
+  [ -n "$def" ] && [ -n "$(commit_of "$wt" "$onto")" ] || deny "the guard can't find origin's default branch in $wt, so it can't tell what would land"
+  repo=$(repo_name "$wt")
+  top=$(commit_of "$wt" HEAD)
+  [ -n "$top" ] || deny "$br has no commit yet"
+  ! git -C "$wt" merge-base --is-ancestor "$top" "$onto" 2>/dev/null ||
+    deny "origin's $def already has ${top:0:7}, so $br has landed. Put that on its card, and leave the worktree for the user"
+  # HEAD is the commit the user approved, or a merge that sync made of such a commit and origin's default
+  # branch: git gets the same tree from the two by itself. A resolved conflict or a later fix isn't.
+  c=$top
+  until merge_approved "$br" "$repo" "$c" "$wt" || page_merge_approved "$br" "$repo" "$c"; do
+    n=$((n + 1))
+    set -- $(git -C "$wt" rev-list --parents -n 1 "$c" -- 2>/dev/null)
+    [ "$n" -le 5 ] && [ $# = 3 ] && git -C "$wt" merge-base --is-ancestor "$3" "$onto" 2>/dev/null &&
+      tree=$(git -C "$wt" merge-tree --write-tree "$2" "$3" 2>/dev/null) && [ "$tree" = "$(git -C "$wt" rev-parse "$c^{tree}" 2>/dev/null)" ] ||
+      deny "finish would land ${top:0:7} of $br, which isn't the commit the user approved with nothing but clean merges of origin's $def on top (git 2.38 or newer can tell). An approval is Merge ticked in INBOX.md on a card with that commit as its tip:, or an Approve of it on the inbox page, read in the last 15 minutes. If the branch has moved, put the new tip on its card and reopen it"
+    c=$2
+  done
+  # Its history lands with it: another branch's commits, or ones the user has on the local default branch
+  # and hasn't pushed.
+  ! holds_another "$wt" "$c" "$br" "$onto" ||
+    deny "$br holds the commits of $REPLY as well, and origin's $def doesn't have those yet. Land $REPLY first if the user approved it. If not, leave both and say on the card which one it waits for"
+  [ -z "$(commit_of "$wt" "refs/heads/$def")" ] ||
+    [ "$(git -C "$wt" rev-list --count "$c" --not "$onto" --)" = "$(git -C "$wt" rev-list --count "$c" --not "$onto" "refs/heads/$def" --)" ] ||
+    deny "$br also holds commits of the local $def that origin doesn't have, so landing it would push those too. Leave it, and write the user a job card: push $def, or take them out of the branch"
+
+  # The rest is about the script getting what was checked here. First, the repository's settings.
+  as_it_was "$wt" ||
+    deny "$repo isn't one of the repositories this run started with, or its git settings or hooks have changed since, so the guard can't tell where the branch would land. Leave the worktree, and write the user a job card"
+  a=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null)
+  [ -n "$a" ] && [ ! -e "$a/config.worktree" ] || deny "$wt has git settings of its own (config.worktree). Leave it, and write the user a job card"
+  while IFS=' ' read -r a c; do
+    case "$a=$c" in "" | = | *.remote=origin | *.pushremote=origin | *".merge=refs/heads/$def") ;; *) deny "the local $def follows something other than origin's ($a $c), which the landing script may pull from. Leave the worktree, and write the user a job card" ;; esac
+  done < <(git -C "$wt" config --get-regexp "^branch\.$def\.(remote|pushremote|merge|mergeoptions)\$" 2>/dev/null)
+  # The script says origin/main, main or burn/x, and git takes a tag of that name first, a branch called
+  # origin/main, or a file in .git; on Windows and macOS, ORIGIN/main as well. So the names are looked up too.
+  a=$(git -C "$wt" for-each-ref --count=1 --format='%(refname)' refs/tags/origin refs/heads/origin refs/origin refs/tags/burn refs/burn "refs/tags/$def" "refs/$def" 2>/dev/null)
+  [ -z "$a" ] && [ "$(commit_of "$wt" "origin/$def")" = "$(commit_of "$wt" "$onto")" ] && [ "$(commit_of "$wt" "$br")" = "$top" ] &&
+    [ "$(commit_of "$wt" "$def")" = "$(commit_of "$wt" "refs/heads/$def")" ] ||
+    deny "${a:-something in this repository} goes by the same name as a branch the landing script uses, which could then land something else. Leave the worktree, and write the user a job card that names it"
+  # And the guard went by this repository's copy of origin's branch, which can have come from anywhere.
+  top=$(commit_of "$wt" "$onto")
+  remote_tip "$wt" "$def" || deny "origin didn't say in time where its $def is. Try once more. If it still doesn't, leave the worktree and write the user a job card"
+  [ "$REPLY" = "$top" ] || deny "origin's $def isn't at ${top:0:7} any more, where this repository has it. Fetch, sync the worktree and run the suites again, then finish. If it is refused again for this, leave it and write the user a job card"
+}
+
 # Checks shell text: each simple command in it, following cd so git knows which repo it is
 # in. $1 = starting directory, $2 = text, $3 = nesting depth (bash -c inside bash -c ...).
+commands=0 # how many the whole call holds so far, cd aside
+sub_text=0 # 1 inside a command substitution
 check_text() {
-  local dir=$1 depth=$3 seg s first rest
+  local dir=$1 depth=$3 seg s first prefixed ps=0 a
+  local start=$1 sure=$sure start_sure=$sure sub_text=$sub_text
+  local op=";" nest=0 block=0 moved=0 firm=0 just_moved=0 moved_ever=0 depths=0
+  local -a outer
   [ "$depth" -gt 3 ] && deny "commands nested more than three shells deep cannot be checked"
-  if [ "$tool" = PowerShell ]; then s=$(split_commands "$2" 1); else s=$(split_commands "$2" 0); fi
+  [ "$tool" != PowerShell ] || ps=1
+  s=${2//$softbreak/$'\n'}
+  s=$(split_commands "$s" "$ps")
   local IFS=$'\n'
+  # Counted before any is checked: a command after a merge counts too, since | and & run it
+  # at the same time.
+  for seg in $s; do
+    seg=${seg#"${seg%%[![:space:]]*}"}
+    case "$seg" in
+      "$joint!"*) deny "${seg#??}" ;;
+      "" | "$joint"* | cd | "cd "* | "set-location "*) ;;
+      *) commands=$((commands + 1)) ;;
+    esac
+  done
   for seg in $s; do
     IFS=$' \t\n'
+    case "$seg" in
+      "$joint<"*)
+        seg=${seg#??}
+        run_script "${seg%% *}" "${seg#* }"
+        IFS=$'\n'
+        continue
+        ;;
+      "$joint"*) follow_joint "${seg#?}"; IFS=$'\n'; continue ;;
+    esac
     set -- $seg
     if [ $# -gt 0 ]; then
-      check_redirects "$dir" "$@"
-      join_quoted "$@"
+      just_moved=0
+      join_quoted "$@" || deny "a quote in this command is never closed, so it can't be read"
       set -- ${words[@]+"${words[@]}"}
+      check_redirects "$dir" "$@"
+      if [ "$ps" = 1 ]; then
+        # check_shell looked for the names of secret files between spaces. PowerShell ends words elsewhere
+        # too: ".env"-Raw, .env,x. $_.Key is a property.
+        for a in "$@"; do
+          case "$a" in \$*[/\\]*) ;; \$* | "$subst"*) continue ;; esac
+          secret_words "${a//,/ }"
+        done
+      else
+        case "$1" in
+          if | while | until | for | case | select) block=$((block + 1)) ;;
+          # In quotes for bash 3.2 (macOS), which takes a plain esac here for the end of this case.
+          fi | done | "esac") [ "$block" = 0 ] || block=$((block - 1)) ;;
+        esac
+      fi
       skip_prefix "$@"
+      prefixed=$REPLY
       shift "$REPLY"
       command_name "${1:-}"
       first=$REPLY
+      [ $# = 0 ] || shift
+      [ "$landing" = 0 ] || check_landing "$first" "$@"
       case "$first" in
-        cd | pushd | set-location | sl | chdir)
-          if [ $# -ge 2 ]; then
-            resolve_dir "$2" "$dir"
-            dir=$REPLY
-          fi
-          ;;
-        bash | sh | zsh | dash | ksh | pwsh | powershell | cmd | eval)
-          # A shell given a script on its command line: check the script too. It is the words
-          # after the shell's own -c (-Command or a prefix of it, /c, a cluster such as -lc), or
-          # every word after eval. Reading the words after the shell, not the first " -c " in
-          # the text, keeps ionice -c 3 or -COMMAND from hiding the script.
-          rest=""
-          shift
-          if [ "$first" = eval ]; then
-            rest="$*"
-          else
-            while [ $# -gt 0 ]; do
-              unquote "$1"
-              shift
-              case "$first" in
-                cmd) case "$REPLY" in /c | /k) rest="$*"; break ;; esac ;;
-                pwsh | powershell)
-                  case "$REPLY" in
-                    -e | -ec | -en*) deny "$first $REPLY runs an encoded command, which can't be read before it runs" ;;
-                    -c | -co | -com | -comm | -comma | -comman | -command) rest="$*"; break ;;
-                  esac
-                  ;;
-                *) case "$REPLY" in -c | -[a-z]*c) rest="$*"; break ;; esac ;;
-              esac
-            done
-          fi
-          rest=${rest#"${rest%%[![:space:]]*}"}
-          rest=${rest%"${rest##*[![:space:]]}"}
-          case "$rest" in
-            \"*\") rest=${rest#\"}; rest=${rest%\"} ;;
-            \'*\') rest=${rest#\'}; rest=${rest%\'} ;;
+        "") ;;
+        cd | pushd | set-location | sl | chdir | push-location) follow_cd "$@" ;;
+        popd | pop-location) moved=1 just_moved=1 moved_ever=1 firm=0 sure=0 ;;
+        *)
+          case "$first" in
+            bash | sh | zsh | dash | ksh | pwsh | powershell | cmd | eval | trap | iex | invoke-expression)
+              # By itself, PowerShell's iex runs what the pipe brings. check_shell sees only an iex with a
+              # space or nothing behind it: not iex; or & iex.
+              case "$ps:$#:$first" in 1:0:iex | 1:0:invoke-expression) deny "piping text into Invoke-Expression runs commands the guard can't read" ;; esac
+              script_of "$first" "$@"
+              run_script "$first" "$REPLY"
+              ;;
           esac
-          [ -n "$rest" ] && check_text "$dir" "$rest" $((depth + 1))
-          check_segment "$dir" "$seg"
+          check_segment "$dir" "$first" "$@"
           ;;
-        *) check_segment "$dir" "$seg" ;;
       esac
     fi
     IFS=$'\n'
@@ -1898,8 +3192,8 @@ check_artifact_data() {
 # on another artifact. The page is named by `slug`, its URL (inbox_page) or its id
 # (inbox_page_id in config.md). read_file is refused too: given `paths`, it saves the files.
 #
-# None of the allowed tools saves to disk, so an answer read this way can't approve a merge:
-# page_merge_approved reads only what ArtifactData saved. The INBOX.md tick still works.
+# The tools themselves don't write page-answers. After a db_list, db_get or db_query of answers,
+# a hook (save-answers.sh) saves what the tool returned there, for page_merge_approved.
 #
 # As with ArtifactData, the guard reads the first "slug", "path" or "op" in the input, so a
 # call that names one twice is refused. Reads may name "op" more than once (db_query filters).
@@ -1947,6 +3241,7 @@ check_artifact_tools() {
       shopt -s nocasematch
       ;;
     db_str_replace) ;;
+    db_get | db_list | db_query) drop_saved_answers "$name"; return 0 ;;
     *) return 0 ;;
   esac
   key_once path || deny "write inbox items one at a time: this $name names \"path\" more than once. Inbox items never use a field called path"
@@ -1956,6 +3251,29 @@ check_artifact_tools() {
     deny "a run writes only the items collection (items/<id>). Answers are the user's taps and are never written, changed or deleted by a run"
   shopt -s nocasematch
   return 0
+}
+
+# A read of answers is about to replace the ones saved earlier, so they go before it runs. If the
+# hook that saves the new ones then never starts, or fails before it can clear, no old approval is
+# left. Anything that isn't plainly a read of items clears; a db_get of one answer clears that one.
+drop_saved_answers() { # db_get | db_list | db_query
+  local saved="$home/page-answers/$session/answers" gone
+  gone=$saved
+  shopt -u nocasematch
+  if [ "$1" = db_get ]; then
+    json_str path
+    if key_once path; then
+      [[ $REPLY =~ ^items/[^/]*$ ]] && gone=""
+      [[ $REPLY =~ ^answers/[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] && gone="$saved/${REPLY#answers/}.json"
+    fi
+  else
+    json_str collection
+    key_once collection && [ "$REPLY" = items ] && gone=""
+  fi
+  shopt -s nocasematch
+  [ -n "$gone" ] && [ -e "$gone" ] || return 0
+  rm -rf "$gone" 2>/dev/null
+  [ ! -e "$gone" ] || deny "the answers saved earlier could not be cleared before this read, so an approval the user has since changed could still count. Merge nothing the page approved"
 }
 
 # --- connector tools the user allowed -------------------------------------------------------
@@ -1993,20 +3311,36 @@ mcp_allowed() {
 
 # --- dispatch -----------------------------------------------------------------------------
 
+# Does the call carry shell text in a field of its own? For tools with no rules here.
+carries_command() {
+  local re='"(command|commands|cmd)"[[:space:]]*:'
+  [[ ${input#*\"tool_input\"} =~ $re ]]
+}
+
 case "$tool" in
-  Bash | PowerShell) check_shell ;;
+  Bash | PowerShell | Monitor) check_shell ;;
   Read | Edit | Write | MultiEdit | NotebookEdit | Grep | Glob) check_file_tool ;;
   AskUserQuestion | ExitPlanMode)
     deny "the user is away. Write the question into INBOX.md as a card with options and a recommendation, then carry on with other work" ;;
+  PushNotification)
+    deny "a run sends no notification while it works. With notify: yes in config.md, send one after stop.sh has printed STOPPED" ;;
   ArtifactData) check_artifact_data ;;
   mcp__claude-artifacts__* | mcp__claude_artifacts__*) check_artifact_tools ;;
   SendMessage | RemoteTrigger | CronCreate | CronDelete | Artifact | ArtifactComments | DesignSync)
     deny "$tool acts outside this machine or schedules more work; a burn run only changes local repos and pushes burn/ branches" ;;
+  ScheduleWakeup)
+    # It types its prompt into the session later on, when this run may be over. \u0042 is a B.
+    re='burn[^a-z]+(the[^a-z]+week|it[^a-z]+all)|(^|[^\])(\\\\)*\\u00[0-7]'
+    [[ $input =~ $re ]] && deny "only the user types BURN IT ALL or BURN THE WEEK; a run never does, now or later" ;;
   mcp__*)
     mcp_allowed && exit 0
     [ "$scoped" = 1 ] && deny "guard-allow-mcp.txt allows $tool for named values only, and this call isn't one of them"
     re='(^|_)(send|create|update|delete|remove|merge|push|post|write|publish|trash|archive|label|share|comment|reply|forward|upload|move|rename|edit|insert|set|add|modify|execute|run|invoke|transfer|pay|book|draft|apply|approve|close|cancel|spam|unspam|untrash|unlabel|unarchive|mark|unmark|copy|request_access|respond|batch|replace|declare|pin|unpin|watch|unwatch)(_|$)'
     [[ ${tool##*__} =~ $re ]] && deny "$tool looks like it changes something outside this machine. Allow it by name in guard-allow-mcp.txt if it is safe"
+    carries_command && deny "$tool takes a command, which the guard can't check there. Use Bash, or have the user allow it by name in guard-allow-mcp.txt"
     ;;
+  # Monitor ran shell commands with no check at all until it was named above. The next such tool
+  # is refused until someone has looked at how it runs them.
+  *) carries_command && deny "$tool takes a command, and the guard has no rules for this tool. Use Bash" ;;
 esac
 exit 0
