@@ -208,6 +208,9 @@ protected_path() {
     */.gitlab-ci.yml/* | */azure-pipelines.yml/* | */jenkinsfile/* | */bitbucket-pipelines.yml/*) return 0 ;;
   esac
   case "$p" in
+    # The status line runs what is in statusline-next, outside every hook. A session opened in the burn
+    # home would load the other four.
+    "$home_n"/statusline-next | "$home_n"/claude.md | "$home_n"/claude.local.md | "$home_n"/agents.md | "$home_n"/.mcp.json) return 0 ;;
     "$home_n"/config.md | "$home_n"/jobs.md | "$home_n"/guard-deny.txt | "$home_n"/guard-allow-mcp.txt | "$home_n"/guard-allow-ssh.txt | "$home_n"/roots.txt | "$home_n"/bin | "$home_n"/bin/* | "$home_n"/active | "$home_n"/active/* | "$home_n"/owned | "$home_n"/owned/* | "$home_n"/run.lock | "$home_n"/run.lock/* | "$home_n"/usage | "$home_n"/usage/* | "$home_n"/usage.json | "$home_n"/guard.log | "$home_n"/burn-it-all | "$home_n"/burn-it-all/* | "$home_n"/week | "$home_n"/week/* | "$home_n"/limit-hit | "$home_n"/limit-hit/* | "$home_n"/page-answers | "$home_n"/page-answers/*) return 0 ;;
   esac
   return 1
@@ -310,11 +313,25 @@ outside_roots() {
   norm "$1"
   local p=$REPLY r
   under "$p" "$home_n" && return 1
+  write_bases
+  for r in "${bases[@]}"; do
+    under "$p" "$r" && return 1
+  done
+  return 0
+}
+
+# bases = the folders outside_roots allows, normalised, the burn home first. Read once a call.
+bases_set=""
+write_bases() {
+  local r
+  [ -z "$bases_set" ] || return 0
+  bases_set=1
+  bases=("$home_n" "$home_n/worktrees")
   win_tmp
   for r in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}" /tmp /private/tmp /var/folders "$REPLY"; do
     [ -n "$r" ] || continue
     norm "$r"
-    under "$p" "$REPLY" && return 1
+    bases+=("$REPLY")
   done
   [ -s "$home/roots.txt" ] || return 0
   while IFS= read -r r || [ -n "$r" ]; do
@@ -325,9 +342,62 @@ outside_roots() {
     [ -n "$r" ] || continue
     case "$r" in "~"/*) r="$HOME/${r#\~/}" ;; esac
     norm "$r"
-    under "$p" "$REPLY" && return 1
+    bases+=("$REPLY")
   done <"$home/roots.txt"
-  return 0
+}
+
+# REPLY = the first link a path goes through, or is itself, below the folder that makes it writable, or "".
+# Everything here compares names, so a link to the burn home, or to a .git, would lead past all of it.
+# A root, a temp folder, the burn home or its worktrees folder may itself be a link: that is the user's
+# arrangement. So is one above them, and a path in none of them isn't looked at. The walk goes down
+# from that folder and ends at the first name that isn't there, so a word that is really a page of
+# text costs one look.
+# $2 = above: a link that is the path itself doesn't count, for a command that removes the link.
+link_on() {
+  local p=$1 r base="" rest name slash=$'\002' nl=$'\n'
+  REPLY=""
+  case "$p" in "" | *"$nl"* | *"$softbreak"*) return 0 ;; esac
+  write_bases
+  if [ "$windows" = 1 ]; then
+    plain_spelling "$p"
+    p=$REPLY
+  else
+    # Here a backslash is part of a name, and norm makes it a slash.
+    norm "${p//\\/$slash}"
+    p=${REPLY//$slash/\\}
+  fi
+  REPLY=""
+  for r in "${bases[@]}"; do
+    under "$p" "$r" && [ ${#r} -gt ${#base} ] && base=$r
+  done
+  [ -n "$base" ] || return 0
+  rest=${p:$((${#base} + 1))}
+  p=$base
+  while [ -n "$rest" ]; do
+    name=${rest%%/*}
+    case "$rest" in */*) rest=${rest#*/} ;; *) rest="" ;; esac
+    [ -n "$rest" ] || [ "${2:-}" != above ] || return 0
+    p=$p/$name
+    if [ -L "$p" ]; then
+      REPLY=$p
+      return 0
+    fi
+    [ -e "$p" ] || return 0
+  done
+}
+
+# Refuses a write through a link. $1 = the path, $2 as for link_on.
+no_link() {
+  link_on "$@"
+  if [ -z "$REPLY" ]; then
+    # Windows takes the .. out of a path before it looks, so a missing name in front of one is no end.
+    norm "$1"
+    case "/$REPLY/" in
+      */../*) fold "$REPLY"; link_on "$REPLY" "${2:-}" ;;
+      *) REPLY="" ;;
+    esac
+  fi
+  [ -z "$REPLY" ] || deny "$REPLY is a link, so what this writes is somewhere else, where the guard can't tell which rules hold. Use the real path (readlink or realpath prints it)"
 }
 
 # The answers in an INBOX.md (on stdin), one a line: the card's heading, the first word of the ticked
@@ -344,35 +414,121 @@ inbox_answers() {
     END { flush() }'
 }
 
-# An edit may leave no answer in INBOX.md that wasn't there before: no new tick, and none moved to
-# another box, another card or another commit.
-check_inbox_edit() {
-  local LC_ALL=C text="" old new pre before after="" line all=0
+# Sets text and after, the caller's: a file of the burn home before this edit and after it.
+edit_text() { # the file's name
+  local LC_ALL=C old new pre rest all=0
+  text=""
+  after=""
   # Its tabs as spaces, as json_str reads the edit's.
-  [ ! -f "$home/INBOX.md" ] || text=$(tr -d '\r' <"$home/INBOX.md" | tr '\t' ' '; printf x)
+  [ ! -f "$home/$1" ] || text=$(tr -d '\r' <"$home/$1" | tr '\t' ' '; printf x)
   text=${text%x}
-  before=$(printf '%s' "$text" | inbox_answers)
   if [ "$tool" = Write ]; then
     json_str content
     after=$REPLY
-  else
-    [ "$tool" = Edit ] || deny "change INBOX.md with Edit or Write, one change at a time"
-    [[ $input =~ \"replace_all\"[[:space:]]*:[[:space:]]*true ]] && all=1
-    json_str old_string
-    old=${REPLY//$'\r'/}
-    json_str new_string
-    new=$REPLY
-    pre=${text%%"$old"*}
-    [ -n "$old" ] && [ "$pre" != "$text" ] ||
-      deny "the guard can't find the text this edit replaces in INBOX.md, so it can't tell which answers it touches. Read the file and quote it exactly"
-    while [ "$pre" != "$text" ]; do
-      after=$after$pre$new
-      text=${text:$((${#pre} + ${#old}))}
-      [ "$all" = 1 ] || break
-      pre=${text%%"$old"*}
-    done
-    after=$after$text
+    return 0
   fi
+  [ "$tool" = Edit ] || deny "change $1 with Edit or Write, one change at a time"
+  [[ $input =~ \"replace_all\"[[:space:]]*:[[:space:]]*true ]] && all=1
+  json_str old_string
+  old=${REPLY//$'\r'/}
+  json_str new_string
+  new=$REPLY
+  rest=$text
+  pre=${rest%%"$old"*}
+  [ -n "$old" ] && [ "$pre" != "$rest" ] ||
+    deny "the guard can't find the text this edit replaces in $1, so it can't tell what it changes. Read the file and quote it exactly"
+  while [ "$pre" != "$rest" ]; do
+    after=$after$pre$new
+    rest=${rest:$((${#pre} + ${#old}))}
+    [ "$all" = 1 ] || break
+    pre=${rest%%"$old"*}
+  done
+  after=$after$rest
+}
+
+# What recurring.md (on stdin) tells a run to do: everything but the records a run keeps there. Those are
+# - in the paragraph that starts **Status:**, all but the status, the cadence and what the user writes
+#   (**Here:** and **Cleared:**). A list, a quote, a table or a heading ends that paragraph;
+# - under | Repo | Reviewed up to | Date |, a row of a name, a commit and a date (check 6);
+# - after **Cleared:**, or in the list under it, a file and a kind as secret-scan.sh prints them (check 2),
+#   and who cleared it: - app src/a.py:12: API key (Sam, 2026-12-27).
+# A line of the last two in another form starts with a softbreak: a run may take it out, not add it.
+# Blank lines don't count.
+recurring_rules() {
+  LC_ALL=C awk -v sep="$softbreak" '
+    BEGIN {
+      kind = "(private key|cloud key|github token|api key|chat token|password in a url|password in a connection string|secret|jwt|[a-z0-9]+(-[a-z0-9]+)+)"
+      # A file, not a folder: a name with a dot or a slash in front of its end, or any name with its line.
+      file = "([^ *?:,;]*[./][^ *?:,;/]+(:[0-9?]+)?|[^ *?:,;]+:[0-9?]+)"
+      entry = "([^ *?:,;]+ )?([^ *?:,;]+ )?" file ": " kind "( in commit [0-9a-f]+)?( \\([a-z]+,? [0-9-]+\\))?"
+      word = "[a-z0-9._/-]+"
+      row = "^[|] *" word "( " word ")?( \\(" word ",?( " word ")?\\))? *[|] *([0-9a-f][0-9a-f][0-9a-f][0-9a-f]+( \\([a-z0-9._/-]+\\))?|none(: no commits)?) *[|] *([0-9]+-[0-9]+-[0-9]+|[0-9]+ [a-z]+ [0-9]+) *[|]$"
+    }
+    # The text without the entries at its end.
+    function uncleared(s,   l) {
+      gsub(/`/, "", s)
+      l = tolower(s)
+      while (length(l) < 4000 && match(l, "[,;)] *" entry "[.]?$")) {
+        s = substr(s, 1, RSTART - (substr(l, RSTART, 1) != ")"))
+        l = tolower(s)
+      }
+      if (l ~ ("^(\\*\\*cleared:\\*\\*)? *(- )?" entry "[.]?$")) return ""
+      return s
+    }
+    function flush(   s, v) {
+      s = para; para = ""
+      gsub(/\*\*:/, ":**", s)
+      while (match(s, /\*\*(status|cadence|here|cleared)[ \t]*:\*\*/)) {
+        s = substr(s, RSTART + 2)
+        v = substr(s, index(s, "**") + 2)
+        if (match(v, /\*\*[a-z][a-z ]*:\*\*/)) v = substr(v, 1, RSTART - 1)
+        gsub(/[ \t]+/, " ", v)
+        print substr(s, 1, index(s, ":")) v
+      }
+    }
+    { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
+    /^$/ { flush(); inside = 0; list = 0; table = 0; next }
+    /^[ \t]*(#|>|\||```|~~~|[-+*][ \t]|[0-9]+[.)][ \t])/ { flush(); inside = 0 }
+    { l = tolower($0) }
+    l ~ /^[|] *repo *[|] *reviewed up to *[|] *date *[|]$/ { table = 1; under = 0; print; next }
+    table && /^[|][-: |]*$/ { print; next }
+    table && /^[|]/ { gsub(/`/, "", l); if (length(l) > 120 || l !~ row) print sep $0; next }
+    { table = 0 }
+    l ~ /^\*\*status(:\*\*|\*\*:)/ { flush(); inside = 1; list = 0; under = 0 }
+    inside { para = para " " l; next }
+    # list: in the paragraph itself. under: in the list that follows it, up to the next line of another kind.
+    # The label itself is a rule, or a run could put one anywhere and write under it.
+    l ~ /^\*\*cleared:\*\*/ { list = 1; under = 1; print "**Cleared:**" }
+    list || (under && /^- /) {
+      s = uncleared($0)
+      if (s == "") next
+      if (list) { print sep s; next }
+    }
+    { if (!/^(- |  )/) under = 0; print }
+    END { flush() }'
+}
+
+# A run keeps each check's record in recurring.md. It doesn't switch a check on or off, or change what
+# one says, since later runs do what this file tells them. A result is still free text.
+check_recurring_edit() {
+  local LC_ALL=C text after before line new=0
+  edit_text recurring.md
+  before=$(printf '%s' "$text" | recurring_rules)
+  after=$(printf '%s' "$after" | recurring_rules)
+  [ "$before" != "$after" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in "$softbreak"*) case $'\n'"$before"$'\n' in *$'\n'"$line"$'\n'*) ;; *) new=1 ;; esac ;; esac
+  done <<<"$after"
+  [ "$new" = 0 ] && [ "$(printf '%s\n' "$before" | grep -v "^$softbreak")" = "$(printf '%s\n' "$after" | grep -v "^$softbreak")" ] ||
+    deny "recurring.md tells every later run what to check, so a run changes only a check's record. That is Last run, Last result and the like in the paragraph that starts **Status:**, with no list in it; a row such as | app | 1234abc | 2026-12-27 | under Reviewed up to; and a line such as - src/a.py:12: API key for a place the user has cleared. Suggest any other change on a card"
+}
+
+# An edit may leave no answer in INBOX.md that wasn't there before: no new tick, and none moved to
+# another box, another card or another commit.
+check_inbox_edit() {
+  local LC_ALL=C text after before line
+  edit_text INBOX.md
+  before=$(printf '%s' "$text" | inbox_answers)
   after=$(printf '%s' "$after" | inbox_answers)
   while IFS= read -r line; do
     [ -n "$line" ] || continue
@@ -446,9 +602,15 @@ check_file_tool() {
   if outside_roots "$p"; then
     deny "$p is outside the folders this run may change (roots.txt in the burn home)"
   fi
+  no_link "$p"
   protect_checkout "$p"
-  norm "$p"
-  case "$REPLY" in "$home_n"/inbox.md) check_inbox_edit ;; esac
+  for p in "$p" "$lp"; do
+    norm "$p"
+    case "$REPLY" in
+      "$home_n"/inbox.md) check_inbox_edit ;;
+      "$home_n"/recurring.md) check_recurring_edit ;;
+    esac
+  done
 }
 
 # --- shell commands -----------------------------------------------------------------------
@@ -466,11 +628,14 @@ resolve_path() { # unquoted word, current dir
   local d=$1
   case "$d" in *"$subst"*) REPLY=""; return 0 ;; esac
   # The home folder written out, or $USERPROFILE, would otherwise resolve under the current folder.
+  # By length, since PowerShell's $pwd is $PWD too, and with a backslash after it as often as a slash.
   case "$d" in
-    '$HOME' | '$HOME'/*) d=$HOME${d#'$HOME'} ;;
-    '${HOME}' | '${HOME}'/*) d=$HOME${d#'${HOME}'} ;;
-    '$USERPROFILE' | '$USERPROFILE'/*) d=${USERPROFILE:-$HOME}${d#'$USERPROFILE'} ;;
-    '${USERPROFILE}' | '${USERPROFILE}'/*) d=${USERPROFILE:-$HOME}${d#'${USERPROFILE}'} ;;
+    '$PWD' | '$PWD'[/\\]*) d=.${d:4} ;;
+    '${PWD}' | '${PWD}'[/\\]*) d=.${d:6} ;;
+    '$HOME' | '$HOME'[/\\]*) d=$HOME${d:5} ;;
+    '${HOME}' | '${HOME}'[/\\]*) d=$HOME${d:7} ;;
+    '$USERPROFILE' | '$USERPROFILE'[/\\]*) d=${USERPROFILE:-$HOME}${d:12} ;;
+    '${USERPROFILE}' | '${USERPROFILE}'[/\\]*) d=${USERPROFILE:-$HOME}${d:14} ;;
   esac
   case "$d" in
     "~") d=$HOME ;;
@@ -1777,53 +1942,296 @@ names_own() { # the file, directory, words
   return 1
 }
 
+# REPLY = the command that an alias of PowerShell's, or one of cmd's own, stands for.
+cmdlet() {
+  case "$1" in
+    sc) REPLY=set-content ;;
+    ac) REPLY=add-content ;;
+    clc) REPLY=clear-content ;;
+    cpi | copy) REPLY=copy-item ;;
+    mi | move) REPLY=move-item ;;
+    ni) REPLY=new-item ;;
+    ri | rd) REPLY=remove-item ;;
+    rni | ren) REPLY=rename-item ;;
+    tee-object) REPLY=tee ;;
+    *) REPLY=$1 ;;
+  esac
+}
+
+# Refuses one file a command writes, when that is through a link or is one of the run's own controls.
+written_file() { # the word, without its quotes, and the command's folder
+  resolve_path "$1" "$2"
+  [ -n "$REPLY" ] || return 0
+  local p=$REPLY
+  no_link "$p"
+  plain_spelling "$p"
+  case "$REPLY" in "$home_n"/*) protected_path "$REPLY" && deny "the command changes a run control; use the run scripts to manage it" ;; esac
+  return 0
+}
+
+# Sets makes_link, the caller's, to 1 for a command that makes a link. A link to a file gives it a second
+# name, and a hard link looks like an ordinary file.
+links_made() { # the command, its words
+  local LC_ALL=C a words=" $* "
+  case "$1" in
+    ln | mklink) makes_link=1 ;;
+    new-item) [[ $words != *junction* && $words != *link* ]] || makes_link=1 ;;
+    cp)
+      [ "$tool" != PowerShell ] || return 0
+      shopt -u nocasematch
+      for a in "$@"; do
+        [[ ! $a =~ ^(-[A-Za-z]*[ls][A-Za-z]*$|--link|--symbolic-link) ]] || makes_link=1
+      done
+      shopt -s nocasematch
+      ;;
+  esac
+}
+
+# Refuses a link to this path if a second name for it would lead past the rules here.
+no_second_name() { # the path, the word as typed
+  local p
+  norm "$1"
+  fold "$REPLY"
+  plain_spelling "$REPLY"
+  p=$REPLY
+  [ -n "$p" ] || return 0
+  [[ $home_n/ != "$p/"* ]] || deny "a link to the burn home or a folder above it would give the run's own controls a second name. Use the full path instead"
+  protected_path "$p" && deny "$2 is agent, CI or git configuration, or one of the run's own controls, and a link would give it a second name"
+  secret_path "$p" && deny "$2 looks like a secret or credential file, and a link would give it a second name"
+  return 0
+}
+
+# Refuses a command that writes through a link (no_link). What it only reads, copies from or links to may
+# go through one: packages in node_modules often are links. Removing or renaming a link leaves what it
+# leads to alone. Sets dest, the caller's: where a copy, a move or a new link goes, or "".
+check_links() { # the command, its folder, its words
+  local LC_ALL=C verb=$1 dir=$2 a opt="" named="" name="" n=0 ps=0 dirs=0 above="" dest_above=""
+  local -a words
+  shift 2
+  words=()
+  drop_redirects "$@"
+  [ ${#kept[@]} -gt 0 ] || return 0
+  case "$verb" in
+    *-content | *-item | out-file) ps=1 ;;
+    cp | mv | rm | rmdir | del | erase | tee | mkdir) [ "$tool" != PowerShell ] || ps=1 ;;
+  esac
+  for a in "${kept[@]}"; do
+    # Text of several lines is what to write, not a path, and unquote is slow on it.
+    case "$a" in
+      *"$softbreak"* | *$'\n'*) a=" " ;;
+      *) unquote "$a"; a=$REPLY ;;
+    esac
+    if [ "$ps" = 1 ]; then
+      # An option and its value are two words, or one with a colon.
+      case "$a" in
+        # A switch with its value: -Confirm:$false.
+        -[a-z]*:'$true' | -[a-z]*:'$false' | -[a-z]*:[01] | '$true' | '$false') opt=""; continue ;;
+        -[a-z]*:?*) opt=${a%%:*}; a=${a#*:} ;;
+        -[a-z]*) opt=$a; continue ;;
+        /[a-z]) continue ;; # copy /y
+      esac
+      case "$opt" in
+        # What isn't a path: the value of one of these. An option that isn't listed here is a switch, and the
+        # word after it is a path like any other.
+        -va* | -pro* | -en* | -it* | -ty* | -st* | -del* | -filt* | -in* | -ex* | -cr* | -er* | -e[av] | -ou* | -o[vb] | -wa* | -wid* | -ta* | -newn* | -pi* | -pv | -iv)
+          opt=""; continue ;;
+        -d | -de | -des*) dest=$a; opt=""; continue ;;
+        -na | -nam*) name=$a; opt=""; continue ;;
+        -p | -pa | -pat* | -ps* | -l* | -fi*) named=y; opt="" ;;
+        *)
+          opt=""
+          n=$((n + 1))
+          case "$verb" in
+            # The word after the path is what to write.
+            set-content | add-content | out-file | tee) [ "$n$named" = 1 ] || continue ;;
+            cp | mv | copy-item | move-item | rename-item) if [ "$n$named" != 1 ]; then dest=$a; continue; fi ;;
+          esac
+          ;;
+      esac
+    else
+      case "$opt" in
+        t) dest=$a; opt=done; continue ;;
+        skip) opt=""; continue ;;
+      esac
+      case "$verb:$a" in
+        *:--target-directory=?*) dest=${a#*=}; opt=done; continue ;;
+        *:--target-directory) opt=t; continue ;;
+        *:--suffix | install:--mode | install:--owner | install:--group | touch:-r | truncate:-r) opt=skip; continue ;;
+        ln:--no-dereference | ln:--no-target-directory) dest_above=above; continue ;;
+        install:--directory) dirs=1; continue ;;
+        cp:-?* | mv:-?* | install:-?* | ln:-?*)
+          shopt -u nocasematch
+          case "$verb:$a" in
+            # These take a value, in the next word or joined on.
+            *:-S | install:-[mog]) [ "$opt" = done ] || opt=skip ;;
+            *:-S* | install:-[mog]*) ;;
+            *)
+              [[ $verb != install || ! $a =~ ^-[A-Za-z]*d ]] || dirs=1
+              if [[ $a =~ ^-[A-Za-su-z]*t(.*)$ ]]; then
+                opt=t
+                [ -z "${BASH_REMATCH[1]}" ] || { dest=${BASH_REMATCH[1]}; opt=done; }
+              fi
+              # ln -n and -T replace a link instead of writing in the folder it leads to.
+              [[ $verb != ln || ! $a =~ ^-[A-Za-z]*[nT] ]] || dest_above=above
+              ;;
+          esac
+          shopt -s nocasematch
+          continue ;;
+        *:-?* | mklink:/[a-z]) continue ;;
+      esac
+    fi
+    words[${#words[@]}]=$a
+  done
+  n=${#words[@]}
+  # New-Item -Path <folder> -Name <what to make in it>, and PowerShell's mkdir is the same.
+  if [ -n "$name" ] && [[ $verb == new-item || $verb == mkdir ]]; then
+    [ "$n" = 0 ] || name=${words[0]}/$name
+    words[0]=$name
+    n=1
+  fi
+  case "$verb" in
+    # mkdir -p on a folder that is there already, a link or not, does nothing.
+    rm | rmdir | del | erase | unlink | remove-item | mkdir) above=above ;;
+    rename-item) above=above; dest="" ;;
+    mklink) [ "$n" = 0 ] || dest=${words[0]}; dest_above=above; words=() ;;
+    cp | install | ln | mv | copy-item | move-item)
+      if [ "$ps" = 0 ] && [ -z "$dest" ] && [ "$dirs" = 0 ]; then
+        # One word is cp file{,.bak}. For ln it is what the link leads to.
+        if [ "$n" -gt 1 ] || { [ "$n" = 1 ] && [[ $verb != ln ]]; }; then
+          dest=${words[$((n - 1))]}
+          unset "words[$((n - 1))]"
+        fi
+      fi
+      # A move takes the file away from where it was, through a link or not. install -d makes each folder.
+      case "$verb$dirs" in mv0 | move-item0) above=above ;; install1) ;; *) words=() ;; esac
+      ;;
+    new-item) [ "$n" = 0 ] || dest=${words[0]} ;;
+  esac
+  # A slash after a link means the folder it leads to, ln -n or not.
+  case "$verb:$dest" in ln:*/) dest_above="" ;; esac
+  if [ -n "$dest" ]; then
+    resolve_path "$dest" "$dir"
+    no_link "$REPLY" "$dest_above"
+  fi
+  for a in ${words[@]+"${words[@]}"}; do
+    resolve_path "$a" "$dir"
+    no_link "$REPLY" "$above"
+  done
+}
+
+# Refuses a shell command that could write one of these files of the burn home.
+own_file_refusal() {
+  local read="only programs the guard knows to read are given it (sed as sed -n '<lines>p' <file>). Read it with Read or Grep"
+  case "$1" in
+    config.md) deny "config.md in the burn home holds the user's settings, so $read, and ask for a change on a card" ;;
+    recurring.md) deny "recurring.md in the burn home tells every later run what to check, so $read, and update a check's record with Edit" ;;
+    *) deny "the status line runs what is in $1, so $read. Only the user changes it" ;;
+  esac
+}
+
 check_segment() {
   # $1 = directory, $2 = the command's name, then the words after it
-  local dir=$1 w=$2 largs a target
+  local dir=$1 w=$2 verb largs a target own dest="" makes_link=0
   shift 2
   largs=" $* "
+  cmdlet "$w"
+  verb=$REPLY
   # Direct filesystem mutators must not change run controls. Resolve each argument against
   # the command's working directory, so an unrelated project's config.md remains usable.
-  case "$w" in
-    cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item)
+  case "$verb" in
+    dd)
       for a in "$@"; do
         unquote "$a"
-        case "$REPLY" in -*) continue ;; esac
+        case "$REPLY" in of=?*) written_file "${REPLY#of=}" "$dir" ;; esac
+      done
+      ;;
+    mkdir | md) check_links mkdir "$dir" "$@" ;;
+    sed | gsed)
+      for a in "$@"; do
+        [[ ! $a =~ ^[\"\']?(-[a-z]*i|--in-place) ]] || own=in-place
+      done
+      if [ "${own:-}" = in-place ]; then
+        for a in "$@"; do
+          # A file of sed's own script is only read, and a script of several lines is no path.
+          if [ "$own" = script ]; then own=""; continue; fi
+          case "$a" in
+            -f | --file) own=script; continue ;;
+            *"$softbreak"* | *$'\n'*) continue ;;
+          esac
+          unquote "$a"
+          case "$REPLY" in -*) ;; *) written_file "$REPLY" "$dir" ;; esac
+        done
+      fi
+      ;;
+    cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item | ln | mklink)
+      links_made "$verb" "$@"
+      check_links "$verb" "$dir" "$@"
+      for a in "$@"; do
+        unquote "$a"
+        case "$verb:$REPLY" in
+          *:--target-directory=?*) REPLY=${REPLY#*=} ;;
+          cp:-t?* | mv:-t?* | install:-t?* | ln:-t?*) REPLY=${REPLY#-?} ;;
+          *:-[a-z]*:?*) REPLY=${REPLY#*:} ;;
+          *:-* | mklink:/[a-z]) continue ;;
+        esac
         resolve_path "$REPLY" "$dir"
         target=$REPLY
         [ -n "$target" ] || continue
         norm "$target"
         target=$REPLY
-        reject_parent_write "$target"
+        # A relative link is often written with .. in it, and nothing is written through that word.
+        case "$verb" in
+          ln | mklink) fold "$target"; target=$REPLY ;;
+          *) reject_parent_write "$target" ;;
+        esac
         plain_spelling "$target"
         target=$REPLY
         case "$target" in "$home_n"/*) protected_path "$target" && deny "the command changes a run control; use the run scripts to manage it" ;; esac
         # What is in .git decides what a branch's name means and where git fetches and pushes. A lock left
         # behind is only in the way.
-        case "$w:$target/" in
+        case "$verb:$target/" in
           rm:*/.git/*.lock/ | del:*/.git/*.lock/ | remove-item:*/.git/*.lock/) ;;
           *:*/.git/*) deny "$a is in .git, which only git changes. Use a git command, or write it up for the user" ;;
         esac
         # cp x/* <burn home>/ can put a config.md there without naming it, and so can a copy into a folder
         # above it.
-        case "$w" in cp | mv | install | copy-item | move-item) [[ $home_n/ != "$target/"* ]] || deny "copy by the file's full name, not into the burn home or a folder above it: a control such as config.md is the user's" ;; esac
+        case "$verb" in cp | mv | install | copy-item | move-item) [[ $home_n/ != "$target/"* ]] || deny "copy by the file's full name, not into the burn home or a folder above it: a control such as config.md is the user's" ;; esac
+        [ "$makes_link" = 0 ] || no_second_name "$target" "$a"
       done
+      # What a relative link leads to counts from the folder the link is in.
+      if [ "$makes_link" = 1 ] && [ -n "$dest" ]; then
+        resolve_path "$dest" "$dir"
+        norm "$REPLY"
+        target=$REPLY
+        [ -d "$target" ] || target=${target%/*}
+        for a in "$@"; do
+          unquote "$a"
+          case "$REPLY" in
+            -[a-z]*:?*) REPLY=${REPLY#*:} ;;
+            -* | /* | "~"* | [A-Za-z]:*) continue ;;
+          esac
+          resolve_path "$REPLY" "$target"
+          no_second_name "$REPLY" "$a"
+        done
+      fi
       ;;
   esac
   # config.md in the burn home holds the user's settings, the push policy and the landing script among them.
-  # By whatever path, only programs known to read are given it.
-  if [[ $w$largs == *config.md* ]] && names_own config.md "$dir" "$w" "$@"; then
+  # recurring.md tells later runs what to check, and the status line runs what is in statusline-next.
+  # By whatever path, only programs known to read are given one.
+  for own in config.md recurring.md statusline-next; do
+    [[ $w$largs == *"$own"* ]] && names_own "$own" "$dir" "$w" "$@" || continue
     a=1
     case "$w" in
       cat | head | tail | nl | wc | ls | stat | file | cut | grep | egrep | fgrep | rg | diff | cmp | cd | echo | printf | test | "[" | "[[" | bash | sh | pwsh | powershell) a=0 ;;
       get-content | gc | type | select-string | sls | get-childitem | gci | dir | get-item | gi | test-path | join-path | resolve-path | write-output | write-host) a=0 ;;
       git) [[ ${largs//[\"\']/} == *" --o"* ]] || a=0 ;;
-      sed) [ "${1:-}" = -n ] && [[ ${2:-} != *config.md* && " ${*:3}" != *" -"* ]] && a=0 ;;
+      sed) [ "${1:-}" = -n ] && [[ ${2:-} != *"$own"* && " ${*:3}" != *" -"* ]] && a=0 ;;
       *"("*) ;;
-      *config.md) a=0 ;; # the path by itself: $c = 'C:/.../config.md'
+      *"$own") a=0 ;; # the path by itself: $c = 'C:/.../config.md'
     esac
-    [ "$a" = 0 ] || deny "config.md in the burn home holds the user's settings, so only programs the guard knows to read are given it (sed as sed -n '<lines>p' <file>). Read it with Read or Grep, and ask for a change on a card"
-  fi
+    [ "$a" = 0 ] || own_file_refusal "$own"
+  done
   # A tick in INBOX.md approves a merge, so its name is given only to programs known to read.
   case "$w$largs" in
     *inbox.md*)
@@ -2160,11 +2568,14 @@ check_shell() {
     re='(^|[^a-z0-9_.-])(cp|mv|install|ln|copy-item|move-item)[[:space:]][^;|&]*[[:space:]]["'"'"']?@home@/?["'"'"']?([[:space:];|&)]|$)'
     [[ $c =~ $re ]] && deny "jobs.md directs every later run, so only the user puts one in the burn home"
   fi
-  # The rule for config.md is in check_segment, by the words of each command. In PowerShell a path can also
+  # The rule for these three is in check_segment, by the words of each command. In PowerShell a path can also
   # reach a cmdlet or a .NET method through brackets, which those words don't show.
-  if [ "$tool" = PowerShell ] && [[ $cmd == *config.md* ]] && names_own config.md "$cwd" "$cmd"; then
+  if [ "$tool" = PowerShell ]; then
     re='(set|add|clear)-content|out-file|(remove|move|copy|rename|new)-item|(\]::|\.)(write|append|delete|move|copy|replace|open|create)[a-z]*[[:space:]]*\('
-    [[ $cmd =~ $re ]] && deny "config.md in the burn home holds the user's settings, and only the user changes it. Read it in a call of its own, and ask for a change on a card"
+    for p in config.md recurring.md statusline-next; do
+      [[ $cmd == *"$p"* ]] && names_own "$p" "$cwd" "$cmd" && [[ $cmd =~ $re ]] || continue
+      deny "$p in the burn home isn't written from the shell. Read it in a call of its own. Update a check's record in recurring.md with Edit, and ask for any other change on a card"
+    done
   fi
   # The hook that saves page answers (save-answers.sh) believes the response it is handed, which
   # is Claude Code's when Claude Code starts it. Started by the run with a made-up response, it
@@ -2657,7 +3068,7 @@ check_redirects() {
 
 # Refuses one redirect target that writes outside the allowed folders. $1 = directory, $2 = word.
 redirect_target() {
-  local t target
+  local t target long
   unquote "$2"
   t=$REPLY
   case "$t" in "&"* | /dev/null | /dev/stdout | /dev/stderr | nul | NUL | '$null') return 0 ;; esac
@@ -2673,7 +3084,13 @@ redirect_target() {
   outside_roots "$target" && deny "the redirect writes $t, outside the folders this run may change (roots.txt in the burn home)"
   protected_path "$target" && deny "the redirect writes $t, which is agent, CI or git configuration or one of the run's own controls"
   long_name "$target"
-  [ -n "$REPLY" ] && protected_path "$REPLY" && deny "the redirect writes $t, which is agent, CI or git configuration or one of the run's own controls"
+  long=$REPLY
+  [ -n "$long" ] && protected_path "$long" && deny "the redirect writes $t, which is agent, CI or git configuration or one of the run's own controls"
+  no_link "$target"
+  for target in "$target" "$long"; do
+    norm "$target"
+    [[ $REPLY != "$home_n"/recurring.md ]] || own_file_refusal recurring.md
+  done
   return 0
 }
 
@@ -3309,6 +3726,45 @@ mcp_allowed() {
   return 1
 }
 
+# Does a connector tool's name say that it only reads? A list of verbs that change things is never
+# finished, so a name needs a word that reads (get, list, search) and none that changes something. Its
+# words are split at anything but a letter or a digit, and at a capital with a small letter on either
+# side: create-pages, sendMessage, DBUpdate. A name with neither kind of word, such as buy_domain, is no
+# read. Some words change things only in front: start_search does, get_start_time doesn't.
+only_reads() { # the tool's name, without its server's
+  local LC_ALL=C IFS=$' \t\n' words="" last="" c i reads=1 first=1
+  shopt -u nocasematch
+  for ((i = 0; i < ${#1}; i++)); do
+    c=${1:i:1}
+    case "$c" in
+      [A-Z])
+        case "$last" in
+          [a-z0-9]) words+=" " ;;
+          [A-Z]) case "${1:i+1:1}" in [a-z]) words+=" " ;; esac ;;
+        esac ;;
+      [a-z0-9]) ;;
+      *) c=" " ;;
+    esac
+    words+=$c
+    last=$c
+  done
+  shopt -s nocasematch
+  for c in $words; do
+    if [ "$first" = 1 ]; then
+      first=0
+      case "$c" in
+        start | stop | request | change | import | export | open | order | schedule | store | link | tag | record | report | log | charge | trade | process | complete | allow | permit | ban | mute | lock | unlock) return 1 ;;
+      esac
+    fi
+    case "$c" in
+      send | create | update | delete | remove | merge | push | post | write | publish | trash | archive | label | share | comment | reply | forward | upload | move | rename | edit | insert | set | add | modify | execute | run | invoke | transfer | pay | book | draft | apply | approve | close | cancel | spam | unspam | untrash | unlabel | unarchive | mark | unmark | copy | respond | batch | replace | declare | pin | unpin | watch | unwatch) return 1 ;;
+      clear | purge | wipe | empty | reset | refresh | buy | purchase | deploy | promote | rollback | restart | revoke | grant | enable | disable | install | uninstall | register | unregister | subscribe | unsubscribe | invite | assign | unassign | resolve | submit | save | upsert | put | patch | append | prepend | restore | revert | duplicate | clone | click | press | fill | navigate | toggle | drop | sync | truncate | accept | reject | block | unblock | join | leave | kill | terminate) return 1 ;;
+      get | list | search | read | find | fetch | view | show | describe | lookup | count | browse) reads=0 ;;
+    esac
+  done
+  return "$reads"
+}
+
 # --- dispatch -----------------------------------------------------------------------------
 
 # Does the call carry shell text in a field of its own? For tools with no rules here.
@@ -3335,8 +3791,7 @@ case "$tool" in
   mcp__*)
     mcp_allowed && exit 0
     [ "$scoped" = 1 ] && deny "guard-allow-mcp.txt allows $tool for named values only, and this call isn't one of them"
-    re='(^|_)(send|create|update|delete|remove|merge|push|post|write|publish|trash|archive|label|share|comment|reply|forward|upload|move|rename|edit|insert|set|add|modify|execute|run|invoke|transfer|pay|book|draft|apply|approve|close|cancel|spam|unspam|untrash|unlabel|unarchive|mark|unmark|copy|request_access|respond|batch|replace|declare|pin|unpin|watch|unwatch)(_|$)'
-    [[ ${tool##*__} =~ $re ]] && deny "$tool looks like it changes something outside this machine. Allow it by name in guard-allow-mcp.txt if it is safe"
+    only_reads "${tool#mcp__*__}" || deny "$tool may change something outside this machine: its name doesn't say that it only reads. If it is safe, the user can allow it by name in guard-allow-mcp.txt"
     carries_command && deny "$tool takes a command, which the guard can't check there. Use Bash, or have the user allow it by name in guard-allow-mcp.txt"
     ;;
   # Monitor ran shell commands with no check at all until it was named above. The next such tool

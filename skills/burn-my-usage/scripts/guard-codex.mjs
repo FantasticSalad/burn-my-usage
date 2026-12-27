@@ -45,24 +45,27 @@ function absolute(p) {
 }
 function lexical(p) { return p.replace(/\\/g, '/').replace(/\/\.(?=\/|$)/g, '').replace(/\/+/g, '/').replace(/\/$/, '').toLowerCase(); }
 function isInbox(p) { return lexical(absolute(p)) === lexical(`${home}/inbox.md`); }
-// The common guard judges an inbox edit by what INBOX.md will hold, since an answer also moves when the
-// lines around it change. Codex may match lines loosely, so a patch that isn't exact is refused.
-function inboxAfter(p, hunks) {
+function isChecks(p) { return lexical(absolute(p)) === lexical(`${home}/recurring.md`); }
+// The common guard judges an edit of these two by what the file will hold: an answer in INBOX.md also moves
+// when the lines around it change, and in recurring.md only a check's record may. Codex may match lines
+// loosely, so a patch that isn't exact is refused.
+function fileAfter(p, hunks) {
   let text;
-  try { text = readFileSync(p, 'utf8').replace(/\r\n/g, '\n'); } catch { deny('the inbox cannot be read'); }
+  const name = isInbox(p) ? 'the inbox' : 'recurring.md';
+  try { text = readFileSync(p, 'utf8').replace(/\r\n/g, '\n'); } catch { deny(`${name} cannot be read`); }
   if (!text.endsWith('\n')) text += '\n';
   for (const [before, after] of hunks) {
     const at = before ? text.indexOf(before) : -1;
-    if (at < 0 || text.indexOf(before, at + 1) >= 0) deny('an inbox patch must quote the lines it changes exactly, and enough of them to fit one place only');
+    if (at < 0 || text.indexOf(before, at + 1) >= 0) deny(`a patch to ${name} must quote the lines it changes exactly, and enough of them to fit one place only`);
     text = text.slice(0, at) + after + text.slice(at + before.length);
   }
   return text;
 }
 function checkPath(p, added = '', hunks = null) {
   p = absolute(p);
-  if (!isInbox(p)) return check('Edit', {file_path:p, old_string:'', new_string:added});
-  if (/\[[xX]\]/.test(added)) deny('patch adds a ticked inbox box');
-  check('Write', {file_path:p, content:hunks ? inboxAfter(p, hunks) : added});
+  if (!isInbox(p) && !isChecks(p)) return check('Edit', {file_path:p, old_string:'', new_string:added});
+  if (isInbox(p) && /\[[xX]\]/.test(added)) deny('patch adds a ticked inbox box');
+  check('Write', {file_path:p, content:hunks ? fileAfter(p, hunks) : added});
 }
 function patch(text) {
   if (typeof text !== 'string' || text.includes('\r')) deny('invalid patch');
@@ -93,6 +96,7 @@ function patch(text) {
     if (op !== 'Delete' && !body) deny('empty patch operation');
     if (op === 'Delete' && isInbox(path)) deny('deleting the inbox is refused');
     if (moved !== null && (isInbox(path) || isInbox(moved))) deny('moving the inbox is refused');
+    if (isChecks(path) && (op === 'Delete' || moved !== null) || moved !== null && isChecks(moved)) deny('deleting or moving recurring.md is refused');
     checkPath(path, added, op === 'Update' ? hunks : null);
     if (moved !== null) checkPath(moved, added);
   }

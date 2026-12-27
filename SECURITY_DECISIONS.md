@@ -2,6 +2,30 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-27: links, connector names and files that steer later runs
+
+Problem: ninjackster found these gaps in the guard and wrote them down in a fork, and tests confirmed
+them. Thank you. The guard compares names, so a run could link a folder to the burn home and write its settings through the link. A
+connector tool was refused only for a listed verb between underscores, so `create-pages`,
+`sendMessage` and `buy_domain` passed. A run could write `statusline-next`, which the status line runs
+as a command outside every hook, and could change what `recurring.md` tells later runs to do.
+Options for links: compare the real path of every write, which has to treat a root or home that is itself a link as
+the user's; or refuse to write through a link at all. For connectors: add verbs to the list; refuse every tool the user
+hasn't listed, reads too; or allow only names that say they read. For `recurring.md`: move its dates to
+another file and lock the rest, which changes every existing copy; or allow an edit that changes nothing but a check's record.
+Decision: refuse to write through a link found below a folder the run may write in, and say to use the real path; refuse to make
+a link to a protected file. Connector tools need a word that reads and none that changes something, or
+a line in `guard-allow-mcp.txt`. `statusline-next` and instruction files in the burn home are the user's.
+In `recurring.md` only a check's records may change: the fields of its **Status:** paragraph other than the
+status and cadence, a row of a name, a commit and a date in the table of reviewed commits, and a cleared
+place as `secret-scan.sh` prints it. PowerShell's aliases and `cmd`'s `copy` and `move` now follow the
+file rules their full names already did, the one on `..` in a path among them.
+Cost: a run can no longer use a browser or other connector the user hasn't listed. To write a file that is a
+link, or is in a linked package, it has to name the real one. Copying from a link still works.
+Limits: `lessons.md`, `ideas.md`, `wishlist.md`, cards and a check's **Last result** stay the run's to write,
+since that is their purpose. A program the run starts isn't seen, as before.
+Verification: `tests/guard-controls.test.sh`, most of which fails on the guard before this change.
+
 ## 2026-12-26: BURN THE WEEK, a watcher that starts sessions by itself
 
 Problem: users asked to use every session until the weekly limit, restarted when one drops. That needs

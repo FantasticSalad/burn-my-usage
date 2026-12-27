@@ -1,7 +1,7 @@
 {
   "name": "burn-my-usage",
   "displayName": "Burn My Usage",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Never end a week with spare usage. While you're away it fixes old code, builds your wishlist, runs the heavy jobs and tries new ideas of its own, then leaves it all in an inbox for you to pick from.",
   "author": {
     "name": "FantasticSalad"

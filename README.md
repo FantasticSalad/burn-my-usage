@@ -533,12 +533,16 @@ changed line of section 6. Keep your **Status**, dates, **Here** and the table i
 
 - `guard-deny.txt` adds a command pattern per line. A pattern like `read-ok: deploy\.sh` still
   allows plain `git show`, `git diff`, `git log` and `git grep` reads.
-- `guard-allow-mcp.txt` names tools you’ve reviewed, one per line. Use `tool field=value` to
-  limit a required field to one value, such as a document ID. Repeat the line for another value.
+- `guard-allow-mcp.txt` names connector (MCP) tools you’ve reviewed, one per line, such as
+  `mcp__playwright__browser_navigate`. A run uses only tools whose names say they read (`get`,
+  `list`, `search`) and the ones you name here. Use `tool field=value` to limit a required field to
+  one value, such as a document ID. Repeat the line for another value.
 - `guard-allow-ssh.txt` lists hosts a run can reach with session-only options, one per line as
   typed after `ssh`. This grants a remote shell. List only hosts where you accept unreviewed changes.
 
-`statusline-next` preserves the previous status line command. Burn keeps runtime state in
+`statusline-next` preserves the previous status line command, and a run can’t change it. In
+`recurring.md` a run updates only its records: dates, results, reviewed commits and places you’ve
+cleared. Burn keeps runtime state in
 `usage.json`, `usage/`, `active/`, `run.lock/`, `owned/`, `runs/`, `week/` and `guard.log`.
 The plugin never asks for credential values.
 

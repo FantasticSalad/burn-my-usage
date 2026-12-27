@@ -168,7 +168,7 @@ out, unsafe defaults.
 6. **Keep exploit detail out of anything that leaves the machine.** The notes stay in the run
    folder, never in a repo's docs. Where the remote is public, the branch name and commit
    message say what the fix does, not how to exploit the flaw.
-7. **Update the table** with the commit each repo was reviewed up to.
+7. **Update the table** with the commit each repo was reviewed up to: `| app | 1234abc | 2026-12-27 |`.
 
 Never run the code under review against anything live, install a scanner, or send code to an
 outside service.

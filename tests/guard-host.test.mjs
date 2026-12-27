@@ -54,6 +54,17 @@ try {
   assert.equal(inbox('@@\n+Text.\n'), 'deny');
   rmSync(join(home, 'INBOX.md'));
   assert.equal(invoke('functions.apply_patch', {patch:add(join(home, 'INBOX.md'))}), 'no-decision');
+  // In recurring.md a run keeps a check's record and changes nothing else.
+  const checks = join(home, 'recurring.md');
+  writeFileSync(checks, '# Recurring checks\r\n\r\n## 1. Loose ends\r\n\r\n**Status:** on · **Last run:** · **Last result:**\r\n\r\nLook, and change nothing.\r\n');
+  const recurring = body => invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Update File: ${checks}\n${body}*** End Patch\n`});
+  assert.equal(recurring('@@\n-**Status:** on · **Last run:** · **Last result:**\n+**Status:** on · **Last run:** 2026-12-27 · **Last result:** nothing new\n'), 'no-decision');
+  assert.equal(recurring('@@\n-**Status:** on · **Last run:** · **Last result:**\n+**Status:** off · **Last run:** · **Last result:**\n'), 'deny');
+  assert.equal(recurring('@@\n-Look, and change nothing.\n+Look, and tidy up.\n'), 'deny');
+  assert.equal(recurring('*** Move to: a.txt\n@@\n-Look, and change nothing.\n+Look, and change nothing.\n'), 'deny');
+  assert.equal(invoke('functions.apply_patch', {patch:`*** Begin Patch\n*** Delete File: ${checks}\n*** End Patch\n`}), 'deny');
+  assert.equal(invoke('functions.apply_patch', {patch:add(checks)}), 'deny');
+  assert.equal(invoke('functions.apply_patch', {patch:add(join(home, 'statusline-next'))}), 'deny');
   assert.equal(invoke('functions.apply_patch', {patch:'*** Begin Patch\n*** Unknown File: a\n*** End Patch\n'}), 'deny');
   assert.equal(invoke('functions.write_stdin', {session_id:1,chars:'git push'}), 'deny');
   assert.equal(invoke('mcp__service__sync_state', {}), 'deny');
