@@ -27,7 +27,9 @@ export function collectQuota({ spawnChild = () => {
       // A successful sample is usable only once the client confirms termination.
       cleanupTimer = setTimeout(() => settle(true), 2000);
       child.once('close', () => settle(error, result));
-      try { if (!child.kill()) settle(true); } catch { settle(true); }
+      // kill() says false when the client has already quit, as it may once its input closes. A good
+      // sample then waits for 'close' like any other; the timer above still ends the wait.
+      try { if (!child.kill() && error) settle(true); } catch { settle(true); }
     };
     const send = message => child.stdin.write(JSON.stringify(message) + '\n');
     const handle = line => {

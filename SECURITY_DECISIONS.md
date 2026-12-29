@@ -2,6 +2,26 @@
 
 The runtime and guard decision log remains in [SECURITY.md](SECURITY.md).
 
+## 2026-12-29: page-long commands on macOS
+
+Problem: with bash 3.2, which macOS has, the guard took 20 to 48 seconds to check a command of 120 lines that had quotes
+in it. Its hook has 15. Claude Code then refuses the command and gives no reason the run can act on. Before 2.1.295 it
+runs the command unchecked. Nearly all the time went into one step that takes the quotes out of the command: bash 3.2 tries
+every start and every end in the text for each one. The same step takes newer versions of bash milliseconds.
+Options: a longer timeout, which leaves a run waiting most of a minute for each such command; refuse long commands,
+which stops ordinary work; hand the text to another program, one more process for every tool call; or do these steps in
+a way bash 3.2 is quick at.
+Decision: the last. The text is split at the character in question and joined again, and quotes are read a few hundred
+characters at a time. The usage check that writes need runs once for a call, not once for each file in it. The rules
+are the same but for one: a command with a raw 0x01 byte in it is refused, as those with the guard's other marks were.
+JSON can't hold that byte, so no real call has one.
+Also found, on Windows only: a redirect into the root of a drive, or into a folder there that doesn't exist, held the guard
+until its time was up, because the folder above `C:` is `C:` again in Git Bash. It is refused at once now.
+Limits: a command of many hundreds of lines can still run out of time in bash 3.2.
+Verification: `tests/guard-speed.test.sh` checks nine kinds of long command, each as it is and with one that must be
+refused at its end. The old and new versions of each changed function gave the same result on random text, in bash 3.2
+and 5.3, and so did the whole guard on random commands. An agent that wrote none of it reviewed the change.
+
 ## 2026-12-27: links, connector names and files that steer later runs
 
 Problem: ninjackster found these gaps in the guard and wrote them down in a fork, and tests confirmed

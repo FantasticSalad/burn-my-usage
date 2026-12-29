@@ -255,6 +255,10 @@ finishes allow 'git -c'
 finishes allow 'nice -n'
 finishes allow 'npx -p'
 finishes allow 'npm exec -p'
+# In Git Bash the folder above C: is C: again, and the search for a file's repository went on up for ever.
+finishes deny 'echo x > C:/bmu-not-there.md'
+finishes deny 'echo x > C:/bmu-not-there/x/y.md'
+finishes deny 'echo x > Q:/bmu-not-there/y.md'
 # The & in 2>&1 split the command there, leaving "2>" as a branch name, and redirections
 # counted as git arguments.
 allow 'git push -u origin burn/2026-10-08-x 2>&1 | tail -1'

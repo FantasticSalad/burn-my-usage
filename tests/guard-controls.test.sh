@@ -182,11 +182,8 @@ mkdir -p "$tmp/other-disk/x"
 link_dir "$tmp/other-disk" "$home/worktrees"
 write allow "$home/worktrees/x/notes.md"
 # A page of text is no path: the hook has 15 seconds, and Windows is slow to say a name isn't there.
-# bash 3.2 needs over 15 for 120 lines with or without these rules, so there it is 30.
 page=""
-lines=120
-[ "${BASH_VERSINFO[0]}" -ge 4 ] || lines=30
-for i in $(seq 1 $lines); do page="$page- see https://example.com/docs/a/b/c/$i and src/lib/one/two/$i.ts"$'\n'; done
+for i in $(seq 1 120); do page="$page- see https://example.com/docs/a/b/c/$i and src/lib/one/two/$i.ts"$'\n'; done
 SECONDS=0
 ps_ allow "Set-Content -Path notes.md -Value @'"$'\n'"$page'@"
 sh_ allow "sed -i '$page' notes.md"

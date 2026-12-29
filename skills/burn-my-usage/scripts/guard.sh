@@ -62,6 +62,63 @@ ps_spaces=$'\302\205 \302\240 \341\232\200 \342\200\200 \342\200\201 \342\200\20
 
 # Functions return strings in REPLY to avoid a subshell per call.
 
+# Commands can be pages long, and the hook has 15 seconds. In bash 3.2 (macOS) ${x//a/b} tries every end
+# for every place a match could start, and measures the text each time: taking the quotes out of a command
+# of 120 lines took it 40 seconds. So whole commands go through the next three, which read the text once
+# for each match, or once in all. ${x//a/b} is for what is short, such as a path.
+
+# REPLY = $1 with every character of $2 made $3, which is one character or none. Not for spaces or line
+# breaks in $2: the shell takes several of those for one when it splits.
+swap_chars() {
+  REPLY=$1
+  case "$1" in *["$2"]*) ;; *) return 0 ;; esac
+  local IFS=$2 to=$3
+  set -- $1. # the dot keeps an empty last part
+  IFS=$to
+  REPLY="$*"
+  REPLY=${REPLY%.}
+}
+
+# REPLY = $1 with $2 made $3 wherever it stands, in any case. $2 is plain text or, with re as $4, a regex,
+# and then what its first group matched stays in front of $3.
+swap_text() {
+  local s=$1 pre match n=0
+  local -a out
+  out=()
+  while :; do
+    if [ "${4:-}" = re ]; then [[ $s =~ $2 ]] || break; else [[ $s =~ "$2" ]] || break; fi
+    match=${BASH_REMATCH[0]}
+    [ -n "$match" ] || break
+    pre=${s%%"$match"*}
+    out[n]=$pre${4:+${BASH_REMATCH[1]:-}}$3
+    n=$((n + 1))
+    s=${s:$((${#pre} + ${#match}))}
+  done
+  out[n]=$s
+  local IFS=
+  REPLY="${out[*]}"
+}
+
+# REPLY = $1 with a space for each part in single quotes.
+drop_single_quoted() {
+  local IFS=\' part n=0 last
+  local -a out
+  out=()
+  set -- $1.
+  last=$(($# - 1))
+  for part in "$@"; do
+    # Every second part is inside, unless the last quote is never closed.
+    if [ $((n % 2)) = 1 ]; then
+      if [ "$n" = "$last" ]; then part=\'$part; else part=" "; fi
+    fi
+    out[n]=$part
+    n=$((n + 1))
+  done
+  IFS=
+  REPLY="${out[*]}"
+  REPLY=${REPLY%.}
+}
+
 # REPLY = the first string value for key $1, unescaped. Escaped newlines become real ones, so
 # the command splitter can tell a new command from a line inside a quoted string.
 # unread is 1 when an escape is left as text: JSON writes other control characters that way (\f,
@@ -71,30 +128,71 @@ json_str() {
   REPLY=""
   unread=0
   [[ $input =~ $re ]] || return 0
-  local s=${BASH_REMATCH[1]}
-  s=${s//\\\\/$'\001'}
-  s=${s//\\\"/\"}
-  s=${s//\\n/$'\n'}
-  s=${s//\\r/$'\r'}
-  s=${s//\\t/ }
-  s=${s//\\\//\/}
-  case "$s" in *\\*) unread=1 ;; esac
-  s=${s//$'\001'/\\}
-  REPLY=$s
+  REPLY=${BASH_REMATCH[1]}
+  case "$REPLY" in *\\*) ;; *) return 0 ;; esac
+  # Split at the backslashes, each part but the first starts with what one escapes. An empty part is a
+  # backslash that escapes the next one, and what follows those two is text.
+  local IFS=\\ part n=0 at=text
+  local -a out
+  out=()
+  for part in $REPLY.; do
+    case "$at:$part" in
+      text:*) at="" ;;
+      :) part=\\ at=text ;;
+      :[\"/]*) ;;
+      :n*) part=$'\n'${part#?} ;;
+      :r*) part=$'\r'${part#?} ;;
+      :t*) part=" "${part#?} ;;
+      *) unread=1 part=\\$part ;;
+    esac
+    out[n]=$part
+    n=$((n + 1))
+  done
+  IFS=
+  REPLY="${out[*]}"
+  REPLY=${REPLY%.}
+}
+
+# REPLY = $1 with one slash for each run of them and, with dots as $2, without the . parts inside it.
+squeeze() {
+  local IFS=/ part n=0
+  local -a parts
+  parts=()
+  for part in ${1}x; do # the x keeps an empty last part
+    if [ "$n" -gt 0 ]; then
+      case "$part" in "") continue ;; .) [ "${2:-}" != dots ] || continue ;; esac
+    fi
+    parts[n]=$part
+    n=$((n + 1))
+  done
+  REPLY="${parts[*]}"
+  REPLY=${REPLY%x}
 }
 
 # REPLY = a path in one comparable form: forward slashes, no doubled or trailing slash, and on
 # Windows /c/x becomes c:/x. Case is left alone; comparisons ignore it.
 norm() {
-  local p=${1//\\//}
+  local p
+  swap_chars "$1" \\ /
+  p=$REPLY
   if [ "$windows" = 1 ] && [[ $p =~ ^/([a-z])(/.*)?$ ]]; then
     p="${BASH_REMATCH[1]}:${BASH_REMATCH[2]:-/}"
   fi
-  while [[ $p == *//* ]]; do p=${p//\/\//\/}; done
-  while [[ $p == */./* ]]; do p=${p//\/\.\//\/}; done
+  case "$p" in *//* | */./*) squeeze "$p" dots; p=$REPLY ;; esac
   case "$p" in */.) p=${p%/.} ;; esac
   [ "$p" = / ] || p=${p%/}
   REPLY=$p
+}
+
+# Moves the next few hundred characters of s to piece, both the caller's. Taking a character off the front
+# of a text costs as much as the text is long. A piece doesn't end in a quote or an escape while more
+# follows, since what those mean can hang on the next character.
+next_piece() {
+  piece=${s:0:400}
+  s=${s:400}
+  while [ -n "$s" ]; do
+    case "$piece" in *[\"\'\\\`]) piece=$piece${s:0:1}; s=${s:1} ;; *) return 0 ;; esac
+  done
 }
 
 # REPLY = the word without its quotes. A quote inside the other kind is text, as in the shell:
@@ -103,20 +201,26 @@ norm() {
 unquote() {
   case "$1" in
     *\"*\'* | *\'*\"*) ;;
-    *) REPLY=${1//\"/}; REPLY=${REPLY//\'/}; return 0 ;;
+    *) swap_chars "$1" "\"'" ""; return 0 ;;
   esac
-  local s=$1 out="" q="" c i n=${#1}
-  for ((i = 0; i < n; i++)); do
-    c=${s:i:1}
-    if [ "$c" = "\\" ] && [ "$q" != "'" ]; then
-      case "${s:i+1:1}" in \" | \') out+=$c; i=$((i + 1)); continue ;; esac
-    fi
-    if [ -z "$q" ]; then
-      case "$c" in \" | \') q=$c; continue ;; esac
-    elif [ "$c" = "$q" ]; then
-      q=""; continue
-    fi
-    out+=$c
+  local s=$1 q="" p c piece plain out=""
+  while [ -n "$s" ]; do
+    next_piece
+    plain=""
+    while :; do
+      case "$q" in "'") p=${piece%%\'*} ;; \") p=${piece%%[\"\\]*} ;; *) p=${piece%%[\"\'\\]*} ;; esac
+      plain=$plain$p
+      piece=${piece:${#p}}
+      [ -n "$piece" ] || break
+      c=${piece:0:1}
+      piece=${piece:1}
+      case "$c" in
+        \\) plain=$plain$c; case "$piece" in [\"\']*) piece=${piece:1} ;; esac ;;
+        "$q") q="" ;;
+        *) q=$c ;;
+      esac
+    done
+    out=$out$plain
   done
   REPLY=$out
 }
@@ -157,10 +261,11 @@ land_name=${land##*/}
 # The reason often quotes the command. A control byte in it, this script's own marks included, would
 # make the answer invalid JSON, and an answer Claude Code can't read refuses nothing.
 deny() {
-  local why=${1//\"/} seen='$(...)'
-  why=${why//\\/\/}
-  why=${why//"$subst"/$seen}
-  why=${why//[[:cntrl:]]/ }
+  local why LC_ALL=C # so that a control byte is one whatever stands around it
+  swap_chars "$1" \" ""
+  swap_chars "$REPLY" \\ /
+  why=$REPLY
+  case "$why" in *[[:cntrl:]]*) swap_text "$why" "$subst" '$(...)'; why=$(printf '%s' "$REPLY" | LC_ALL=C tr '\001-\037\177' ' ') ;; esac
   printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$session" "$tool" "$why" >>"$home/guard.log" 2>/dev/null
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"burn-my-usage guard: %s (a burn run is active in this session; /burn-my-usage stop ends it)"}}\n' "$why"
   exit 0
@@ -251,22 +356,23 @@ reject_other_spelling() {
 # end it. For the words of a shell command, which can be text as well as paths ("Set-Content x.txt
 # 'Done.'"), so a colon or a final dot alone is no reason to refuse one.
 plain_spelling() {
-  local p drive="" out="" name
+  local p drive="" name n=0
+  local -a out
   norm "$1"
   [ "$windows" = 1 ] || return 0
   p=$REPLY
-  case "$p" in [A-Za-z]:*) drive=${p%"${p#??}"}; p=${p#??} ;; esac
-  while [ -n "$p" ]; do
-    case "$p" in
-      /*) out=$out/; p=${p#/}; continue ;;
-      */*) name=${p%%/*}; p=/${p#*/} ;;
-      *) name=$p; p="" ;;
-    esac
+  case "$p" in [A-Za-z]:*) drive=${p:0:2}; p=${p:2} ;; esac
+  local IFS=/
+  out=()
+  p=$p/x # keeps an empty last name. In the variable, since the shell splits nothing that is typed out
+  for name in $p; do
     name=${name%%:*}
     while :; do case "$name" in . | ..) break ;; *. | *" ") name=${name%?} ;; *) break ;; esac; done
-    out=$out$name
+    out[n]=$name
+    n=$((n + 1))
   done
-  REPLY=$drive$out
+  REPLY="${out[*]}"
+  REPLY=$drive${REPLY%/x}
 }
 
 # REPLY = the Windows folder /tmp is mounted on, or "" elsewhere. On Windows a hook gets
@@ -650,6 +756,8 @@ resolve_path() { # unquoted word, current dir
 }
 full=1
 
+cost_ok=0 # 1 once this call has passed cost_gate
+
 # 0 while the folder is only the guard's best guess: after a cd in a pipe, a background job, a
 # condition or { }, one that may have failed, or popd (follow_cd, follow_joint). The guess still
 # serves the rules about files; the rules about branches refuse (known_dir).
@@ -861,7 +969,10 @@ protect_checkout() {
   case "$path" in /* | [A-Za-z]:* | \\*) ;; *) path="$cwd/$path" ;; esac
   parent=$(dirname "$path")
   while [ ! -d "$parent" ] && [ "$parent" != . ] && [ "$parent" != / ]; do
+    top=$parent
     parent=$(dirname "$parent")
+    # In Git Bash the folder above C: is C: again.
+    [ "$parent" != "$top" ] || { parent=$parent/; break; }
   done
   top=$(repo_top "$parent")
   [ -n "$top" ] || return 0
@@ -895,8 +1006,10 @@ has_arg() { # case-sensitive: is $1 one of the remaining words?
 
 cost_gate() {
   local state
+  # Once for a call: a page of redirects would start this for each, and it takes several programs.
+  [ "$cost_ok" = 0 ] || return 0
   state=$(bash "$(dirname "$0")/usage.sh") || deny "usage check failed; save a handoff and stop"
-  case "$state" in *"verdict=go"* | *"verdict=wrap"*) return 0 ;; esac
+  case "$state" in *"verdict=go"* | *"verdict=wrap"*) cost_ok=1; return 0 ;; esac
   deny "fresh usage below the stop line is required; save a handoff and stop"
 }
 
@@ -996,8 +1109,11 @@ check_refspecs() { # the words after git fetch or git pull
 # main.
 drop_redirects() {
   local a skip=0
+  local -a all
   kept=()
-  for a in "$@"; do
+  all=("$@")
+  set --
+  for a in ${all[@]+"${all[@]}"}; do
     if [ "$skip" = 1 ]; then
       skip=0
     elif is_redirect "$a"; then
@@ -1638,37 +1754,43 @@ check_delete() {
 # them, if any. REPLY = the one open after them. bare = the text outside quotes, with a " for each
 # quoted part. passed = what the shell passes on: hi "say \"x\"" is hi say "x".
 read_quotes() {
-  local s=$1 q=${2:-} p c
+  local s=$1 q=${2:-} p c piece plain got
   bare="" passed=""
-  while :; do
-    case "$q" in "'") p=${s%%\'*} ;; *) p=${s%%[\"\'\\\`]*} ;; esac
-    [ -n "$q" ] || bare=$bare$p
-    passed=$passed$p
-    s=${s#"$p"}
-    [ -n "$s" ] || break
-    c=${s:0:1}
-    s=${s:1}
-    case "$q$c" in
-      \" | \') q=$c; bare="$bare\"" ;;
-      \"\" | \'\')
-        # PowerShell writes a quote inside its own kind twice.
-        if [ "$tool" = PowerShell ] && [ "${s:0:1}" = "$q" ]; then passed=$passed$c; s=${s:1}; else q=""; fi
-        ;;
-      \"\') passed=$passed$c ;;
-      *) # an escape, and what it escapes
-        p=${s:0:1}
-        s=${s:1}
-        [ -n "$q" ] || bare=$bare$c$p
-        case "$tool:$q$c$p" in
-          PowerShell:*\`[nr]) p=$'\n' ;;
-          PowerShell:*\`[tvf0]) p=" " ;;
-          PowerShell:*\\?) p=$c$p ;; # no escape there
-          PowerShell:* | *:\"\\[\"\\\$\`]) ;;
-          *:\"*) p=$c$p ;; # nor in front of any other character inside "..."
-        esac
-        passed=$passed$p
-        ;;
-    esac
+  while [ -n "$s" ]; do
+    next_piece
+    plain="" got=""
+    while :; do
+      case "$q" in "'") p=${piece%%\'*} ;; *) p=${piece%%[\"\'\\\`]*} ;; esac
+      [ -n "$q" ] || plain=$plain$p
+      got=$got$p
+      piece=${piece:${#p}}
+      [ -n "$piece" ] || break
+      c=${piece:0:1}
+      piece=${piece:1}
+      case "$q$c" in
+        \" | \') q=$c; plain="$plain\"" ;;
+        \"\" | \'\')
+          # PowerShell writes a quote inside its own kind twice.
+          if [ "$tool" = PowerShell ] && [ "${piece:0:1}" = "$q" ]; then got=$got$c; piece=${piece:1}; else q=""; fi
+          ;;
+        \"\') got=$got$c ;;
+        *) # an escape, and what it escapes
+          p=${piece:0:1}
+          piece=${piece:1}
+          [ -n "$q" ] || plain=$plain$c$p
+          case "$tool:$q$c$p" in
+            PowerShell:*\`[nr]) p=$'\n' ;;
+            PowerShell:*\`[tvf0]) p=" " ;;
+            PowerShell:*\\?) p=$c$p ;; # no escape there
+            PowerShell:* | *:\"\\[\"\\\$\`]) ;;
+            *:\"*) p=$c$p ;; # nor in front of any other character inside "..."
+          esac
+          got=$got$p
+          ;;
+      esac
+    done
+    bare=$bare$plain
+    passed=$passed$got
   done
   REPLY=$q
 }
@@ -1678,16 +1800,22 @@ read_quotes() {
 # walks the words lost its place: in GIT_COMMITTER_NAME="Burn Bot" git commit, Bot" was read as
 # the command, and the commit went unchecked. Fails when a quote is never closed.
 join_quoted() {
-  local a q=""
+  local IFS=' ' a q="" n=0
+  local -a all part
   words=()
-  for a in "$@"; do
-    if [ -n "$q" ]; then
-      words[${#words[@]} - 1]="${words[${#words[@]} - 1]} $a"
-    else
-      words[${#words[@]}]=$a
-    fi
-    read_quotes "$a" "$q"
-    q=$REPLY
+  part=()
+  # Out of $@ first, here and elsewhere: bash 3.2 copies all of it for each function called meanwhile.
+  all=("$@")
+  set --
+  for a in ${all[@]+"${all[@]}"}; do
+    part[n]=$a
+    n=$((n + 1))
+    # A word with none of these in it leaves the quotes as they are.
+    case "$a" in *[\"\'\\\`]*) read_quotes "$a" "$q"; q=$REPLY ;; esac
+    [ -z "$q" ] || continue
+    words[${#words[@]}]="${part[*]}"
+    part=()
+    n=0
   done
   [ -z "$q" ]
 }
@@ -1699,7 +1827,7 @@ command_name() {
   case "$tool:$1" in *:\$[\"\']*) deny "a command named by \$'...' can't be read. Write its name plainly" ;; esac
   unquote "$1"
   local w=$REPLY
-  case "$tool:$w" in PowerShell:*) w=${w//\`/} ;; *:*/* | *:*:*) ;; *) w=${w//\\/} ;; esac
+  case "$tool:$w" in PowerShell:*) swap_chars "$w" \` ""; w=$REPLY ;; *:*/* | *:*:*) ;; *) swap_chars "$w" \\ ""; w=$REPLY ;; esac
   w=${w##*/}
   w=${w##*\\}
   w=${w%.[Ee][Xx][Ee]}
@@ -1923,7 +2051,7 @@ fold() {
 # Does one of these words name a file of the burn home's own: as a path that leads there, or inside a
 # program's text (python3 -c "open('<burn home>/config.md', 'a')")?
 names_own() { # the file, directory, words
-  local f=$1 dir=$2 a h=$home_n
+  local f=$1 dir=$2 a p h=$home_n
   shift 2
   [[ $h =~ ^([a-z]):/(.*)$ ]] && h="/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
   for a in "$@"; do
@@ -1932,8 +2060,11 @@ names_own() { # the file, directory, words
     a=$REPLY
     resolve_path "$a" "$dir"
     plain_spelling "$REPLY"
-    a=${a//\\//}
-    while [[ $a == *//* ]]; do a=${a//\/\//\/}; done
+    p=$REPLY
+    swap_chars "$a" \\ /
+    squeeze "$REPLY"
+    a=$REPLY
+    REPLY=$p
     case "$REPLY|$a" in
       "$home_n/$f|"* | *"$home/$f"* | *"$home_n/$f"* | *"$h/$f"* | */.burn-my-usage/"$f"* | *burn_my_usage_home/"$f"* | *burn_my_usage_home\}/"$f"*) return 0 ;;
       */../*"$f|"*) fold "$REPLY"; [[ $REPLY != "$home_n/$f" ]] || return 0 ;;
@@ -2010,6 +2141,7 @@ check_links() { # the command, its folder, its words
   shift 2
   words=()
   drop_redirects "$@"
+  set --
   [ ${#kept[@]} -gt 0 ] || return 0
   case "$verb" in
     *-content | *-item | out-file) ps=1 ;;
@@ -2166,7 +2298,10 @@ check_segment() {
     cp | mv | rm | rmdir | del | erase | unlink | truncate | touch | install | chmod | tee | set-content | add-content | out-file | clear-content | remove-item | move-item | copy-item | rename-item | new-item | ln | mklink)
       links_made "$verb" "$@"
       check_links "$verb" "$dir" "$@"
-      for a in "$@"; do
+      local -a all
+      all=("$@")
+      set --
+      for a in ${all[@]+"${all[@]}"}; do
         unquote "$a"
         case "$verb:$REPLY" in
           *:--target-directory=?*) REPLY=${REPLY#*=} ;;
@@ -2204,7 +2339,7 @@ check_segment() {
         norm "$REPLY"
         target=$REPLY
         [ -d "$target" ] || target=${target%/*}
-        for a in "$@"; do
+        for a in ${all[@]+"${all[@]}"}; do
           unquote "$a"
           case "$REPLY" in
             -[a-z]*:?*) REPLY=${REPLY#*:} ;;
@@ -2214,6 +2349,7 @@ check_segment() {
           no_second_name "$REPLY" "$a"
         done
       fi
+      set -- ${all[@]+"${all[@]}"}
       ;;
   esac
   # config.md in the burn home holds the user's settings, the push policy and the landing script among them.
@@ -2225,7 +2361,7 @@ check_segment() {
     case "$w" in
       cat | head | tail | nl | wc | ls | stat | file | cut | grep | egrep | fgrep | rg | diff | cmp | cd | echo | printf | test | "[" | "[[" | bash | sh | pwsh | powershell) a=0 ;;
       get-content | gc | type | select-string | sls | get-childitem | gci | dir | get-item | gi | test-path | join-path | resolve-path | write-output | write-host) a=0 ;;
-      git) [[ ${largs//[\"\']/} == *" --o"* ]] || a=0 ;;
+      git) swap_chars "$largs" "\"'" ""; [[ $REPLY == *" --o"* ]] || a=0 ;;
       sed) [ "${1:-}" = -n ] && [[ ${2:-} != *"$own"* && " ${*:3}" != *" -"* ]] && a=0 ;;
       *"("*) ;;
       *"$own") a=0 ;; # the path by itself: $c = 'C:/.../config.md'
@@ -2471,12 +2607,26 @@ secret_words() {
   done
 }
 
+# check_shell looks for the names of secret files between spaces. PowerShell ends words elsewhere too:
+# ".env"-Raw, .env,x. $_.Key is a property.
+ps_secret_words() {
+  local a
+  local -a all
+  all=("$@")
+  set --
+  for a in ${all[@]+"${all[@]}"}; do
+    case "$a" in \$*[/\\]*) ;; \$* | "$subst"*) continue ;; esac
+    swap_chars "$a" , " "
+    secret_words "$REPLY"
+  done
+}
+
 check_shell() {
   local cmd dir seg p re s readable=""
   json_str command
   cmd=$REPLY
   [ -n "$cmd" ] || deny "could not read the command, so it cannot be checked"
-  case "$cmd" in *"$subst"* | *"$joint"* | *"$softbreak"*) deny "the command contains a control byte the guard uses internally, so it can't be checked" ;; esac
+  case "$cmd" in *$'\001'* | *"$subst"* | *"$joint"* | *"$softbreak"*) deny "the command contains a control byte the guard uses internally, so it can't be checked" ;; esac
   # Characters that end a word or a command in a shell but not in the checks here, which would then
   # read git<form feed>reset as one word.
   [ "$unread" = 0 ] || deny "the command holds a control character, which a shell may not read as the guard does. Take it out, or write it as an escape sequence"
@@ -2489,7 +2639,8 @@ check_shell() {
   elif [ "$windows" = 0 ]; then
     case "$cmd" in *$'\\\r\n'*) deny "a backslash before a CRLF line end doesn't continue the line in this shell. End the lines with LF" ;; esac
   fi
-  cmd=${cmd//$'\r\n'/$'\n'}
+  swap_text "$cmd" $'\r\n' $'\n'
+  cmd=$REPLY
   case "$cmd" in *$'\r'*) deny "the command holds a carriage return that isn't part of a line end, and shells don't agree on what that means. Use an ordinary line break" ;; esac
   if [ "$tool" = PowerShell ] || [[ $cmd == *pwsh* || $cmd == *powershell* ]]; then
     for p in $ps_spaces; do
@@ -2511,16 +2662,18 @@ check_shell() {
   # Nor can it start BURN THE WEEK (burn-week.sh, the same kind of hook), stop or restart the
   # watcher (week.sh), or type the phrase into a session it starts itself. That hook refuses the phrase
   # while a run is active anyway, so a command that only mentions it (a commit, a search) is fine.
-  local bare=${cmd//[\\\"\']/} phrase='burn[^a-z0-9]+the[^a-z0-9]+week' runs='([^[:space:]]*/)?claude([.](exe|cmd))?([[:space:]]|$)'
+  swap_chars "$cmd" "\\\"'" ""
+  local bare=$REPLY phrase='burn[^a-z0-9]+the[^a-z0-9]+week' runs='([^[:space:]]*/)?claude([.](exe|cmd))?([[:space:]]|$)'
   re="week\\.sh[[:space:]]+(stop|watch|[\$\`])|(^|[;|&(]|(^|[;|&([:space:]])(env|nohup|exec|command|time|timeout|xargs)[[:space:]][^;|&]*)[[:space:]]*([a-z_][a-z0-9_]*=[^[:space:]]*[[:space:]]+)*$runs.*$phrase|$phrase.*[|][[:space:]]*$runs"
   if [[ $cmd == *burn-week.sh* ]] || [[ $bare =~ $re ]]; then
     deny "only the user starts or stops BURN THE WEEK, by typing it; a run never does"
   fi
-  bare=${cmd//\\//}
-  bare=${bare//"$home"/@home@}
-  bare=${bare//"$home_n"/@home@}
+  swap_chars "$cmd" \\ /
+  swap_text "$REPLY" "$home" @home@
+  swap_text "$REPLY" "$home_n" @home@
   re='[^[:space:]"'"'"'=>(]*[.]burn-my-usage'
-  while [[ $bare =~ $re ]]; do bare=${bare/"${BASH_REMATCH[0]}"/@home@}; done
+  swap_text "$REPLY" "$re" @home@ re
+  bare=$REPLY
   re='>[|]?[[:space:]]*["'"'"']?[^[:space:]]*week/|(^|[^a-z0-9_.-])(tee|mv|cp|rm|rmdir|del|erase|truncate|dd|ln|touch|mkdir|install|unlink|shred|set-content|add-content|out-file|clear-content|remove-item|move-item|copy-item|rename-item|new-item|python3?|py|node|deno|bun|ruby|perl|php)([.]exe)?([[:space:]]|$)|sed[^|;&]*[[:space:]]-[a-z]*i'
   if [[ $bare =~ $re ]]; then
     # By the burn home's path, or from inside it: a repo may well have a week/ folder of its own.
@@ -2545,19 +2698,22 @@ check_shell() {
     # Only the burn home's own file counts, not a repo's jobs.md: item worktrees are under the burn
     # home too. Every spelling of the home becomes @home@, and the file in it @jobs@. So does a bare
     # jobs.md when the command runs in the home or changes to it.
-    local c=${cmd//\\//} h=$home_n
+    local c h=$home_n
     [[ $h =~ ^([a-z]):/(.*)$ ]] && h="/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
-    c=${c//"$home"/@home@}
-    c=${c//"$home_n"/@home@}
-    c=${c//"$h"/@home@}
+    swap_chars "$cmd" \\ /
+    swap_text "$REPLY" "$home" @home@
+    swap_text "$REPLY" "$home_n" @home@
+    swap_text "$REPLY" "$h" @home@
     re='[^[:space:]"'"'"'=>(]*[.]burn-my-usage'
-    while [[ $c =~ $re ]]; do c=${c/"${BASH_REMATCH[0]}"/@home@}; done
-    c=${c//@home@\/jobs.md/@jobs@}
+    swap_text "$REPLY" "$re" @home@ re
+    swap_text "$REPLY" @home@/jobs.md @jobs@
+    c=$REPLY
     norm "$cwd"
     re='(cd|pushd)[[:space:]]+["'"'"']?@home@/?["'"'"']?([[:space:];&|)]|$)'
     if [ "$REPLY" = "$home_n" ] || [[ $c =~ $re ]]; then
       re='(^|[[:space:]"'"'"'=>])(\./)?jobs\.md'
-      while [[ $c =~ $re ]]; do c=${c/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}"@jobs@}; done
+      swap_text "$c" "$re" @jobs@ re
+      c=$REPLY
     fi
     if [[ $c == *@jobs@* ]]; then
       # A redirect into it, or any program that can write, anywhere in the command. `install` is an
@@ -2606,9 +2762,8 @@ check_shell() {
   # Expanding an environment variable that looks like a secret prints it. Environment variables
   # are ALL CAPS by convention ($GITHUB_TOKEN), so lower-case names ($max_tokens, a PowerShell
   # $apiKey) and anything inside single quotes (a grep pattern, which nothing expands) pass.
-  s=$cmd
-  re="'[^']*'"
-  while [[ $s =~ $re ]]; do s=${s/"${BASH_REMATCH[0]}"/ }; done
+  drop_single_quoted "$cmd"
+  s=$REPLY
   re='\$env:[A-Za-z0-9_]*(token|secret|passw|api_?key|private_key|credential|access_key)'
   [[ $s =~ $re ]] && deny "the command expands an environment variable that looks like a secret"
   shopt -u nocasematch
@@ -3048,8 +3203,11 @@ is_redirect() {
 # quoted string whole: a > inside one (an awk program, a commit message) is text.
 check_redirects() {
   local dir=$1 a next=0
+  local -a all
   shift
-  for a in "$@"; do
+  all=("$@")
+  set --
+  for a in ${all[@]+"${all[@]}"}; do
     if [ "$next" = 1 ]; then
       next=0
       REPLY=$a
@@ -3252,12 +3410,19 @@ landing=0 # 1 when the call names the script
 # case? Or the short name Windows can give it (LAND-B~1.SH)? A quote inside a word is nothing to Bash,
 # and to PowerShell it can end the word ("land.sh"park), so both are tried.
 names_land() {
-  local t=$1 pre='(^|[^A-Za-z0-9_-])' post='($|[^A-Za-z0-9_-])' stem=${land_name%.*} quotes='["'\''`^]' name
+  local t joined pre='(^|[^A-Za-z0-9_-])' post='($|[^A-Za-z0-9_-])' stem=${land_name%.*} quotes="\"'\`^" name to
   [ -n "$land_name" ] || return 1
-  name=${land_name//$quotes/}
-  t=${t//\\$'\n'/}
-  for t in "${t//$quotes/}" "${t//$quotes/ }"; do
-    [[ ${t//\\//} =~ $pre"$name"$post || ${t//\\/} =~ $pre"$name"$post ]] && return 0
+  swap_chars "$land_name" "$quotes" ""
+  name=$REPLY
+  swap_text "$1" "\\"$'\n' ""
+  joined=$REPLY
+  for to in "" " "; do
+    swap_chars "$joined" "$quotes" "$to"
+    t=$REPLY
+    swap_chars "$t" \\ /
+    [[ $REPLY =~ $pre"$name"$post ]] && return 0
+    swap_chars "$t" \\ ""
+    [[ $REPLY =~ $pre"$name"$post ]] && return 0
     [ "$windows" = 1 ] && [[ $t == *"${stem:0:6}"~[0-9]* ]] && return 0
   done
   return 1
@@ -3345,8 +3510,8 @@ check_landing() {
       cd | cat | head | tail | wc | ls | grep | diff | echo | printf | get-content | gc | type | select-string | sls | test-path | write-output | write-host) return 0 ;;
       git)
         [ "${1:-}" != -C ] || shift $(($# > 1 ? 2 : 1))
-        a=$*
-        case "${1:-}:${a//[\"\']/}" in
+        swap_chars "$*" "\"'" ""
+        case "${1:-}:$REPLY" in
           *--output*) ;; # writes the file it names
           add:* | commit:* | diff:* | log:* | show:* | status:* | push:*) return 0 ;;
         esac
@@ -3464,8 +3629,8 @@ check_text() {
   local -a outer
   [ "$depth" -gt 3 ] && deny "commands nested more than three shells deep cannot be checked"
   [ "$tool" != PowerShell ] || ps=1
-  s=${2//$softbreak/$'\n'}
-  s=$(split_commands "$s" "$ps")
+  swap_chars "$2" "$softbreak" $'\n'
+  s=$(split_commands "$REPLY" "$ps")
   local IFS=$'\n'
   # Counted before any is checked: a command after a merge counts too, since | and & run it
   # at the same time.
@@ -3495,12 +3660,7 @@ check_text() {
       set -- ${words[@]+"${words[@]}"}
       check_redirects "$dir" "$@"
       if [ "$ps" = 1 ]; then
-        # check_shell looked for the names of secret files between spaces. PowerShell ends words elsewhere
-        # too: ".env"-Raw, .env,x. $_.Key is a property.
-        for a in "$@"; do
-          case "$a" in \$*[/\\]*) ;; \$* | "$subst"*) continue ;; esac
-          secret_words "${a//,/ }"
-        done
+        ps_secret_words "$@"
       else
         case "$1" in
           if | while | until | for | case | select) block=$((block + 1)) ;;

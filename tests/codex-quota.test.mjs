@@ -51,6 +51,19 @@ test('fails when the client cannot be stopped or does not close', async () => {
   }
 });
 
+test('keeps a good reading when the client quits by itself before it is stopped', async () => {
+  const answer = payload => {
+    const child = fixture((m, c) => {
+      if (m.id === 1) reply(c, { id: 1, result: {} });
+      if (m.id === 2) reply(c, payload);
+    });
+    child.kill = () => { process.nextTick(() => child.emit('close', 0)); return false; };
+    return collectQuota({ spawnChild: () => child });
+  };
+  assert.deepEqual(await answer({ id: 2, result: { rateLimits: bucket } }), { result: { rateLimits: bucket } });
+  await assert.rejects(answer({ id: 2, error: { message: 'synthetic' } }));
+});
+
 test('rejects errors, unsupported buckets and unexpected requests without exposing content', async () => {
   for (const payload of [
     { id: 2, error: { message: 'synthetic-secret' } },
