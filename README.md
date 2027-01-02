@@ -29,6 +29,8 @@ Run `/burn-my-usage` in Claude Code before you log off. It works through your pr
 
 Each change gets its own branch. Everything lands in [your inbox](#your-inbox), and you decide what stays.
 
+**No busywork.** It’s told not to reformat code or rename things just to look busy. It fixes failing tests, patches dependencies with known security holes, tests code that has none, and corrects docs that no longer match the code. That still takes real computing power, so if there’s nothing you want done, leave it off.
+
 **Before you run it**, [check paid extra usage](#costs-are-your-responsibility). API users pay for every token.
 
 ## No list? No problem
